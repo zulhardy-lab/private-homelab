@@ -22,6 +22,17 @@ it to "Fixed Issues" with its problem, root cause, fix and regression risk.
 
 ## Fixed Issues
 
+#### `network.yml --check` failed on a VM without Tailscale (2026-12-04)
+- **Problem:** the dry run recommended in `docs/TAILSCALE.md` stopped at "Unpack Tailscale" with `dest
+  '/opt/tailscale/1.106.4' must be an existing dir`.
+- **Root cause:** in check mode the task before it only reports that it would create the folder, so the unpack had
+  nothing to unpack into. Starting `nftables` and `tailscaled` and the two handlers have the same dependency on
+  earlier tasks (the package, the unit file).
+- **Fix:** `when: not ansible_check_mode` on the unpack, the two service starts and both handlers, as the other
+  playbooks do. A real run is unchanged.
+- **Regression risk:** none for real runs; a dry run no longer shows those steps (it still shows the downloads, the
+  rules file diff and the unit file).
+
 #### Firewall would have cut off the hand-added worker (2026-12-04)
 - **Problem:** found before `network.yml` was applied anywhere. The firewall's allowed-node set came only from the
   inventory in use. `k8s03` (192.168.0.113, added by hand) is not in the pipeline's `automation.ini`, so a run with that

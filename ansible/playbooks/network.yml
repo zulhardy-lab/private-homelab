@@ -57,6 +57,7 @@
         name: nftables
         enabled: true
         state: started
+      when: not ansible_check_mode
 
     # Tailscale
     - name: Download Tailscale (checksum verified)
@@ -85,6 +86,7 @@
         creates: "/opt/tailscale/{{ tailscale_version }}/tailscaled"
         owner: root
         group: root
+      when: not ansible_check_mode
 
     - name: Link the tailscale and tailscaled commands to this version
       ansible.builtin.file:
@@ -111,15 +113,18 @@
         enabled: true
         state: started
         daemon_reload: true
+      when: not ansible_check_mode
 
   handlers:
     - name: Load firewall rules
       ansible.builtin.systemd_service:
         name: nftables
         state: reloaded
+      when: not ansible_check_mode
 
     - name: Restart tailscaled
       ansible.builtin.systemd_service:
         name: tailscaled
         state: restarted
         daemon_reload: true
+      when: not ansible_check_mode
