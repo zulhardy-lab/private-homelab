@@ -1,0 +1,10 @@
+# Accepted Trivy findings. Every entry is limited to one ID and the listed paths, and says why.
+# Read by scripts/security-scan.sh. Add entries only in a reviewed pull request.
+misconfigurations:
+  - id: KSV-0056
+    paths:
+      - "ansible/files/k8s/app-platform.yaml"
+    statement: >-
+      ClusterRole homelab-app-deployer may create/update/patch Services and Ingresses: every app needs its own.
+      It is only bound per namespace (RoleBinding in <app>-uat / <app>-prd), and it has no Endpoints,
+      EndpointSlices or NetworkPolicies and no deletes. No other role in this file touches those resources.

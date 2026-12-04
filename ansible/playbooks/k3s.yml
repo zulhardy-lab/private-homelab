@@ -1,0 +1,273 @@
+---
+# Installs the k3s cluster: master01 = server (control plane, tainted so it runs no app pods),
+# k8s01 / k8s02 = agents (workers: UAT and PRD apps both run on both nodes, separated by namespace).
+# Node names are pinned to the inventory names. Every app runs at least 2 pods; spreading them across workers is
+# optional and the app's job (podAntiAffinity / topologySpreadConstraints in its manifests, see docs/K3S.md).
+# The descheduler (files/k8s/descheduler.yaml) moves pods back into balance after a reboot or scale-in.
+# Downloads the pinned k3s binary straight from the GitHub release and verifies its checksum.
+# Does NOT use the get.k3s.io install script (unpinned remote script).
+
+- name: Prepare all k3s nodes
+  hosts: k3s_cluster
+  become: true
+  tasks:
+    - name: Check UFW status
+      ansible.builtin.command: ufw status
+      register: ufw_status
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Stop if UFW is active (k3s ports would be blocked; open them on purpose first)
+      ansible.builtin.assert:
+        that:
+          - "'Status: active' not in ufw_status.stdout"
+        fail_msg: >-
+          UFW is active on {{ inventory_hostname }}. k3s needs TCP 6443, UDP 8472 and TCP 10250 between the VMs.
+          Stopping so nothing is opened without you deciding it.
+
+    - name: Check the vxlan kernel module is available (needed by k3s networking)
+      ansible.builtin.command: modprobe --dry-run vxlan
+      changed_when: false
+      check_mode: false
+
+    - name: Download k3s binary (checksum verified)
+      ansible.builtin.get_url:
+        url: "https://github.com/k3s-io/k3s/releases/download/{{ k3s_version | urlencode }}/k3s"
+        dest: /usr/local/bin/k3s
+        checksum: "sha256:{{ k3s_sha256 }}"
+        mode: "0755"
+        owner: root
+        group: root
+
+    - name: Create k3s config directory
+      ansible.builtin.file:
+        path: /etc/rancher/k3s
+        state: directory
+        mode: "0755"
+
+- name: Install k3s server (control plane)
+  hosts: k3s_server
+  become: true
+  vars:
+    k3s_role: server
+  tasks:
+    - name: Write server config (no secrets in it, so readable; kubectl reads it and warns otherwise)
+      ansible.builtin.copy:
+        dest: /etc/rancher/k3s/config.yaml
+        mode: "0644"
+        content: |
+          node-name: "{{ inventory_hostname }}"
+          node-ip: "{{ k3s_node_ip }}"
+          advertise-address: "{{ k3s_node_ip }}"
+          tls-san:
+            - "{{ k3s_node_ip }}"
+            - "{{ inventory_hostname }}"
+          write-kubeconfig-mode: "0600"
+          # No app pods on the control plane: apps run on k8s01 / k8s02 only.
+          node-taint:
+            - "node-role.kubernetes.io/control-plane=true:NoSchedule"
+          # Move pods off a node that stopped answering after this many seconds instead of Kubernetes' 300.
+          # Added to pods when they are created, so pods that already run keep their old value until restarted.
+          kube-apiserver-arg:
+            - "default-not-ready-toleration-seconds={{ node_failure_toleration_seconds }}"
+            - "default-unreachable-toleration-seconds={{ node_failure_toleration_seconds }}"
+      notify: Restart k3s
+
+    - name: Install k3s server systemd unit
+      ansible.builtin.template:
+        src: k3s.service.j2
+        dest: /etc/systemd/system/k3s.service
+        mode: "0644"
+      notify: Restart k3s
+
+    - name: Enable and start k3s server
+      ansible.builtin.systemd_service:
+        name: k3s
+        enabled: true
+        state: started
+        daemon_reload: true
+
+    - name: Create kubectl and crictl links to the k3s binary
+      ansible.builtin.file:
+        src: /usr/local/bin/k3s
+        dest: "/usr/local/bin/{{ item }}"
+        state: link
+      loop:
+        - kubectl
+        - crictl
+
+    - name: Publish the cluster CA certificate (public part only) for non-admin clients such as the deploy job
+      ansible.builtin.copy:
+        src: /var/lib/rancher/k3s/server/tls/server-ca.crt
+        dest: /etc/rancher/k3s/server-ca.crt
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+      when: not ansible_check_mode
+
+    - name: Wait for the join token to be created
+      ansible.builtin.wait_for:
+        path: /var/lib/rancher/k3s/server/node-token
+        timeout: 120
+      when: not ansible_check_mode
+
+    - name: Read join token
+      ansible.builtin.slurp:
+        src: /var/lib/rancher/k3s/server/node-token
+      register: k3s_token_raw
+      no_log: true
+      when: not ansible_check_mode
+
+    - name: Keep join token in memory for the agent play (never written to the repo)
+      ansible.builtin.set_fact:
+        k3s_join_token: "{{ k3s_token_raw.content | b64decode | trim }}"
+      no_log: true
+      when: not ansible_check_mode
+
+    - name: Create .kube directory for the admin user
+      ansible.builtin.file:
+        path: "/home/{{ k3s_admin_user }}/.kube"
+        state: directory
+        owner: "{{ k3s_admin_user }}"
+        group: "{{ k3s_admin_user }}"
+        mode: "0700"
+
+    - name: Give the admin user a kubeconfig (cluster admin, readable only by that user)
+      ansible.builtin.copy:
+        src: /etc/rancher/k3s/k3s.yaml
+        dest: "/home/{{ k3s_admin_user }}/.kube/config"
+        remote_src: true
+        owner: "{{ k3s_admin_user }}"
+        group: "{{ k3s_admin_user }}"
+        mode: "0600"
+      when: not ansible_check_mode
+
+    - name: Point kubectl at that kubeconfig for the admin user
+      # [Unverified] k3s's built-in kubectl may otherwise default to /etc/rancher/k3s/k3s.yaml (root-only).
+      ansible.builtin.lineinfile:
+        path: "/home/{{ k3s_admin_user }}/.bashrc"
+        line: "export KUBECONFIG=$HOME/.kube/config"
+        create: true
+        owner: "{{ k3s_admin_user }}"
+        group: "{{ k3s_admin_user }}"
+        mode: "0644"
+
+  handlers:
+    - name: Restart k3s
+      ansible.builtin.systemd_service:
+        name: k3s
+        state: restarted
+        daemon_reload: true
+
+- name: Install k3s agent (workloads)
+  hosts: k3s_agent
+  become: true
+  vars:
+    k3s_role: agent
+  tasks:
+    - name: Write agent config (contains the join token, root-only)
+      ansible.builtin.copy:
+        dest: /etc/rancher/k3s/config.yaml
+        mode: "0600"
+        content: |
+          server: "https://{{ k3s_server_ip }}:6443"
+          token: "{{ hostvars[groups['k3s_server'][0]]['k3s_join_token'] }}"
+          node-name: "{{ inventory_hostname }}"
+          node-ip: "{{ k3s_node_ip }}"
+      no_log: true
+      when: not ansible_check_mode
+      notify: Restart k3s-agent
+
+    - name: Install k3s agent systemd unit
+      ansible.builtin.template:
+        src: k3s.service.j2
+        dest: /etc/systemd/system/k3s-agent.service
+        mode: "0644"
+      notify: Restart k3s-agent
+
+    - name: Enable and start k3s agent
+      ansible.builtin.systemd_service:
+        name: k3s-agent
+        enabled: true
+        state: started
+        daemon_reload: true
+
+  handlers:
+    - name: Restart k3s-agent
+      ansible.builtin.systemd_service:
+        name: k3s-agent
+        state: restarted
+        daemon_reload: true
+
+- name: Check the cluster
+  hosts: k3s_server
+  become: true
+  tasks:
+    - name: Wait until every inventory node is Ready (old entries from a rename are ignored here)
+      ansible.builtin.command:
+        argv: "{{ ['kubectl', 'get', 'nodes', '--no-headers'] + groups['k3s_cluster'] }}"
+      register: k3s_nodes
+      failed_when: false
+      until: >-
+        k3s_nodes.rc == 0
+        and (k3s_nodes.stdout_lines | select('search', ' Ready ') | list | length) == (groups['k3s_cluster'] | length)
+      retries: 30
+      delay: 10
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Stop if a node never became Ready
+      ansible.builtin.assert:
+        that:
+          - k3s_nodes.rc == 0
+          - (k3s_nodes.stdout_lines | select('search', ' Ready ') | list | length) == (groups['k3s_cluster'] | length)
+        fail_msg: "Not every node is Ready: {{ k3s_nodes.stdout_lines + k3s_nodes.stderr_lines }}"
+      when: not ansible_check_mode
+
+    - name: Show nodes
+      ansible.builtin.debug:
+        var: k3s_nodes.stdout_lines
+      when: not ansible_check_mode
+
+    - name: Nodes still registered under a name that is not in the inventory (e.g. after a rename)
+      ansible.builtin.command: kubectl get nodes -o jsonpath='{.items[*].metadata.name}'
+      register: k3s_all_nodes
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: List old node entries for you to remove (removing them is a manual step)
+      ansible.builtin.debug:
+        msg: >-
+          Old node entries: {{ k3s_all_nodes.stdout.split() | difference(groups['k3s_cluster']) }}.
+          Remove them yourself: docs/K3S.md, "Renaming nodes".
+      when:
+        - not ansible_check_mode
+        - k3s_all_nodes.stdout.split() | difference(groups['k3s_cluster']) | length > 0
+
+- name: Install the descheduler (re-balances pods that break their spread constraint)
+  hosts: k3s_server
+  become: true
+  tasks:
+    - name: Create the homelab manifest directory
+      ansible.builtin.file:
+        path: /etc/homelab
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Copy the descheduler manifest
+      ansible.builtin.copy:
+        src: "{{ playbook_dir | dirname }}/files/k8s/descheduler.yaml"
+        dest: /etc/homelab/descheduler.yaml
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Apply the descheduler
+      ansible.builtin.command: k3s kubectl apply -f /etc/homelab/descheduler.yaml
+      register: descheduler_apply
+      changed_when: "descheduler_apply.stdout is search(' (created|configured)')"
+      when: not ansible_check_mode

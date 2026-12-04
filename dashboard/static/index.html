@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Only this server's own files may load: no remote URLs at runtime. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Homelab</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div class="page">
+
+<header>
+  <div class="brand">
+    <img src="favicon.svg" width="44" height="44" alt="">
+    <div>
+      <h1>HOMELAB</h1>
+      <span id="brand-sub" class="t small dim">VMs · k3s</span>
+    </div>
+  </div>
+  <div role="group" aria-label="View" class="seg">
+    <button type="button" data-view="dash" aria-pressed="true">Dashboard</button>
+    <button type="button" data-view="net" aria-pressed="false">Network Diagram</button>
+    <button type="button" data-view="topo" aria-pressed="false">Topology</button>
+  </div>
+  <div class="head-right">
+    <span id="status" class="badge" role="status">CONNECTING</span>
+    <div class="clockbox">
+      <span id="clock" class="mono"></span>
+      <span id="date" class="t small"></span>
+    </div>
+    <div role="group" aria-label="Clock format" class="seg clockfmt">
+      <button type="button" data-clock="12" aria-pressed="true">12H</button>
+      <button type="button" data-clock="24" aria-pressed="false">24H</button>
+    </div>
+  </div>
+</header>
+
+<main id="view-dash" class="dash">
+  <section class="hud totals span3" aria-label="VM totals">
+    <h2 class="t">VM totals</h2>
+    <div class="ring">
+      <svg viewBox="0 0 220 220" role="img" aria-label="Memory used per VM out of total VM memory. Inner ring: average VM CPU">
+        <circle class="track" cx="110" cy="110" r="86" stroke-width="14"/>
+        <g id="ring-ram" stroke-width="14"></g>
+        <circle class="track ok" cx="110" cy="110" r="64" stroke-width="6"/>
+        <circle id="ring-cpu" class="ok" cx="110" cy="110" r="64" stroke-width="6"/>
+      </svg>
+      <div class="ring-label"><span id="avg-cpu"></span><span class="t small">avg VM CPU</span></div>
+    </div>
+    <div id="totals" class="pairs"></div>
+  </section>
+
+  <section id="graph" class="hud span6" aria-label="Usage graph">
+    <div class="between">
+      <div role="group" aria-label="Metric" class="tabs">
+        <button type="button" data-metric="cpu" aria-pressed="true">CPU</button>
+        <button type="button" data-metric="mem" aria-pressed="false">Memory</button>
+        <button type="button" data-metric="disk" aria-pressed="false">Disk</button>
+      </div>
+      <div class="ranges">
+        <button type="button" data-range="live" class="live" aria-pressed="true">● Live</button>
+        <div role="group" aria-label="Past time range" class="tabs amber">
+          <button type="button" data-range="15" aria-pressed="false">15 min</button>
+          <button type="button" data-range="30" aria-pressed="false">30 min</button>
+          <button type="button" data-range="60" aria-pressed="false">60 min</button>
+        </div>
+      </div>
+    </div>
+    <div class="between"><h2 id="graph-title" class="t">CPU use · live</h2><span id="graph-note" class="dim"></span></div>
+    <svg viewBox="0 0 600 220" class="chart" role="img" aria-label="Usage per VM over the selected time">
+      <path class="grid" d="M0 40H600M0 90H600M0 140H600M0 190H600"/>
+      <g id="graph-lines"></g>
+      <text x="2" y="36">100%</text><text x="2" y="186">0%</text><text x="576" y="214">now</text><text id="graph-from" x="2" y="214">-1 min</text>
+    </svg>
+    <div id="graph-now" class="now"></div>
+  </section>
+
+  <section id="vms" class="vms span3" aria-label="Virtual machines"></section>
+
+  <section class="hud span5" aria-label="Usage pattern">
+    <div class="between"><h2 class="t">Usage pattern · last 7 days</h2><span class="dim">cluster CPU by hour</span></div>
+    <div id="heat"></div>
+    <div class="hours mono"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
+  </section>
+
+  <section class="hud span4" aria-label="Cluster">
+    <h2 class="t">k3s cluster · pods per node</h2>
+    <div id="nodes"></div>
+    <span class="dim">filled = app pod · outline = system pod</span>
+  </section>
+
+  <section class="hud span3" aria-label="Pipeline feed">
+    <h2 class="t">Pipeline feed</h2>
+    <div id="runs"></div>
+  </section>
+
+  <section class="hud span8" aria-label="Running pods">
+    <div class="between"><h2 class="t">Running pods</h2><span id="pod-total" class="dim"></span></div>
+    <div class="scroll" tabindex="0" role="region" aria-label="Pod list">
+      <table class="mono">
+        <thead><tr><th>Pod</th><th>Namespace</th><th>Node</th><th>Restarts</th><th>Age</th></tr></thead>
+        <tbody id="pods"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="hud span4" aria-label="Applications">
+    <h2 class="t">Applications</h2>
+    <div id="apps"></div>
+    <span class="dim">Links open on your home network only.</span>
+  </section>
+
+  <section class="hud alerts span12" aria-label="Alerts">
+    <h2 class="t">Alerts</h2>
+    <div id="alerts"></div>
+  </section>
+</main>
+
+<main id="view-net" class="net" hidden>
+  <aside class="hud" aria-label="Legend">
+    <h2 class="t">Legend</h2>
+    <div id="legend"></div>
+    <span class="dim">Hover a box for details.</span>
+  </aside>
+  <section id="stage" aria-label="Network diagram">
+    <div id="scene"></div>
+  </section>
+</main>
+
+<main id="view-topo" class="topo" hidden>
+  <section class="hud" aria-label="Topology">
+    <div class="between"><h2 class="t">Topology · live</h2>
+      <button type="button" id="topo-system" class="toggle" aria-pressed="false">System pods</button></div>
+    <svg id="topo-svg" viewBox="0 0 1200 650" role="group" aria-label="Home network, ingress, applications and the pods on each node">
+      <g id="topo-nodes"></g><g id="topo-edges"></g><g id="topo-items"></g>
+    </svg>
+    <span id="topo-note" class="dim">Waiting for cluster data…</span>
+  </section>
+  <aside>
+    <div class="hud"><h2 class="t">Selected</h2><div id="topo-detail"></div></div>
+    <div class="hud"><h2 class="t">Changes since you opened the page</h2><div id="topo-log"></div></div>
+  </aside>
+</main>
+
+<footer id="footer">Connecting…</footer>
+</div>
+</body>
+</html>

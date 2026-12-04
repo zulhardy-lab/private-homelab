@@ -1,0 +1,75 @@
+# Generated per app AND environment by scripts/onboard-app.sh (__APP__ becomes the app name, __ENV__ uat or prd).
+# Applied either by app-onboarder (devops-projects' pipeline) or with an admin token (homelab pipeline, bootstrap).
+# The rules themselves are the ClusterRoles in app-platform.yaml; this file only binds them inside the namespace.
+# Keep it in step with the ValidatingAdmissionPolicy in app-platform.yaml: app-onboarder may create exactly this.
+#
+# Namespace       : <app>-uat or <app>-prd. Both environments run on both workers (k8s01 / k8s02); they are
+#                   separated by namespace, not by node. The env label is what OpenBao's uat-deployer /
+#                   prd-deployer roles select on.
+# deployer        : the account the pipeline deploys an app with. Only inside the app's own namespace.
+#                   Can create/update the common app objects. No Secrets, no deletes, no RBAC.
+# openbao-broker  : may only create short-lived tokens for this app's "deployer".
+# app-reader      : optional account for the app's own pods (serviceAccountName: app-reader), for apps that show
+#                   the cluster: READ-ONLY, own namespace only (its pods, autoscalers, pod CPU/memory). No Secrets,
+#                   no writes. Pods that don't name it get the default account, which has no permissions.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: __APP__-__ENV__
+  labels:
+    homelab.zulhardy/app: __APP__
+    homelab.zulhardy/env: __ENV__
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: deployer
+  namespace: __APP__-__ENV__
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: deployer
+  namespace: __APP__-__ENV__
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-app-deployer
+subjects:
+  - kind: ServiceAccount
+    name: deployer
+    namespace: __APP__-__ENV__
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: openbao-mint-deployer-token
+  namespace: __APP__-__ENV__
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-openbao-mint-deployer-token
+subjects:
+  - kind: ServiceAccount
+    name: openbao-broker
+    namespace: openbao
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: app-reader
+  namespace: __APP__-__ENV__
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: app-reader
+  namespace: __APP__-__ENV__
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-app-reader
+subjects:
+  - kind: ServiceAccount
+    name: app-reader
+    namespace: __APP__-__ENV__

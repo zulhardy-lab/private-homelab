@@ -1,0 +1,349 @@
+# Metrics for the homelab, installed as systemd services (pinned release + checksum, group_vars/all.yml):
+# - node_exporter on every VM, on its own LAN address, port 9100: CPU, memory, disk of that VM.
+# - Prometheus on master01, on 127.0.0.1:9090 only: collects from the three node_exporters and keeps the history.
+# - A timer on master01 that records whether OpenBao is sealed and the GitHub runner service is up.
+# - kube-state-metrics in the cluster (kube-system): pods, deployments, autoscalers, Ingresses.
+# node_exporter has no login: anyone on the home network can read these VM figures (docs/MONITORING.md).
+- name: Install node_exporter on every VM
+  hosts: homelab
+  become: true
+  vars:
+    node_exporter_name: "node_exporter-{{ node_exporter_version }}.linux-amd64"
+    node_exporter_url: "https://github.com/prometheus/node_exporter/releases/download"
+  tasks:
+    - name: Create the node_exporter user (system account, no login)
+      ansible.builtin.user:
+        name: node_exporter
+        system: true
+        shell: /usr/sbin/nologin
+        create_home: false
+
+    - name: Create the monitoring directory
+      ansible.builtin.file:
+        path: /opt/monitoring
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Create the textfile directories (extra metrics written by local scripts)
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: "{{ item.owner }}"
+        group: "{{ item.owner }}"
+        mode: "0755"
+      loop:
+        - {path: /var/lib/node_exporter, owner: root}
+        - {path: /var/lib/node_exporter/textfile, owner: node_exporter}
+
+    - name: Download node_exporter (checksum verified)
+      ansible.builtin.get_url:
+        url: "{{ node_exporter_url }}/v{{ node_exporter_version }}/{{ node_exporter_name }}.tar.gz"
+        dest: "/var/cache/{{ node_exporter_name }}.tar.gz"
+        checksum: "sha256:{{ node_exporter_sha256 }}"
+        mode: "0644"
+
+    - name: Extract node_exporter
+      ansible.builtin.unarchive:
+        src: "/var/cache/{{ node_exporter_name }}.tar.gz"
+        dest: /opt/monitoring
+        remote_src: true
+        owner: root
+        group: root
+        creates: "/opt/monitoring/{{ node_exporter_name }}/node_exporter"
+      when: not ansible_check_mode
+
+    - name: Install the node_exporter systemd unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/node_exporter.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by Ansible (homelab repo)
+          [Unit]
+          Description=Prometheus node_exporter
+          Wants=network-online.target
+          After=network-online.target
+
+          [Service]
+          User=node_exporter
+          Group=node_exporter
+          ExecStart=/opt/monitoring/{{ node_exporter_name }}/node_exporter \
+            --web.listen-address={{ k3s_node_ip }}:9100 \
+            --collector.textfile.directory=/var/lib/node_exporter/textfile
+          Restart=always
+          RestartSec=5s
+          NoNewPrivileges=true
+          PrivateTmp=true
+          ProtectHome=read-only
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: Restart node_exporter
+
+    - name: Enable and start node_exporter
+      ansible.builtin.systemd_service:
+        name: node_exporter
+        enabled: true
+        state: started
+        daemon_reload: true
+      when: not ansible_check_mode
+
+  handlers:
+    - name: Restart node_exporter
+      ansible.builtin.systemd_service:
+        name: node_exporter
+        state: restarted
+        daemon_reload: true
+      when: not ansible_check_mode
+
+- name: Install Prometheus
+  hosts: control
+  become: true
+  vars:
+    prometheus_name: "prometheus-{{ prometheus_version }}.linux-amd64"
+    prometheus_url: "https://github.com/prometheus/prometheus/releases/download"
+  tasks:
+    - name: Create the prometheus user (system account, no login)
+      ansible.builtin.user:
+        name: prometheus
+        system: true
+        shell: /usr/sbin/nologin
+        create_home: false
+
+    - name: Download Prometheus (checksum verified)
+      ansible.builtin.get_url:
+        url: "{{ prometheus_url }}/v{{ prometheus_version }}/{{ prometheus_name }}.tar.gz"
+        dest: "/var/cache/{{ prometheus_name }}.tar.gz"
+        checksum: "sha256:{{ prometheus_sha256 }}"
+        mode: "0644"
+
+    - name: Extract Prometheus
+      ansible.builtin.unarchive:
+        src: "/var/cache/{{ prometheus_name }}.tar.gz"
+        dest: /opt/monitoring
+        remote_src: true
+        owner: root
+        group: root
+        creates: "/opt/monitoring/{{ prometheus_name }}/prometheus"
+      when: not ansible_check_mode
+
+    - name: Create the Prometheus configuration directory
+      ansible.builtin.file:
+        path: /etc/prometheus
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Create the Prometheus data directory
+      ansible.builtin.file:
+        path: /var/lib/prometheus
+        state: directory
+        owner: prometheus
+        group: prometheus
+        mode: "0750"
+
+    - name: Write the Prometheus configuration (checked by promtool before it replaces the old one)
+      ansible.builtin.template:
+        src: prometheus.yml.j2
+        dest: /etc/prometheus/prometheus.yml
+        owner: root
+        group: root
+        mode: "0644"
+        validate: "/opt/monitoring/{{ prometheus_name }}/promtool check config %s"
+      notify: Restart Prometheus
+      when: not ansible_check_mode
+
+    - name: Install the Prometheus systemd unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/prometheus.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by Ansible (homelab repo)
+          [Unit]
+          Description=Prometheus
+          Wants=network-online.target
+          After=network-online.target
+
+          [Service]
+          User=prometheus
+          Group=prometheus
+          # Loopback only. The admin and lifecycle APIs stay disabled (the default).
+          ExecStart=/opt/monitoring/{{ prometheus_name }}/prometheus \
+            --config.file=/etc/prometheus/prometheus.yml \
+            --web.listen-address=127.0.0.1:9090 \
+            --storage.tsdb.path=/var/lib/prometheus \
+            --storage.tsdb.retention.time={{ prometheus_retention_time }} \
+            --storage.tsdb.retention.size={{ prometheus_retention_size }}
+          Restart=always
+          RestartSec=5s
+          NoNewPrivileges=true
+          PrivateTmp=true
+          ProtectHome=true
+          ProtectSystem=strict
+          ReadWritePaths=/var/lib/prometheus
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: Restart Prometheus
+
+    - name: Enable and start Prometheus
+      ansible.builtin.systemd_service:
+        name: prometheus
+        enabled: true
+        state: started
+        daemon_reload: true
+      when: not ansible_check_mode
+
+    - name: Apply pending restarts now (so the check below sees the new configuration)
+      ansible.builtin.meta: flush_handlers
+
+    - name: Wait until Prometheus reaches every VM's node_exporter
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:9090/api/v1/query?query=sum(up%7Bjob%3D%22node%22%7D)"
+        return_content: true
+      register: prometheus_up
+      until: >-
+        prometheus_up.status == 200 and
+        prometheus_up.json.data.result | length == 1 and
+        prometheus_up.json.data.result[0].value[1] | int == groups['homelab'] | length
+      retries: 20
+      delay: 3
+      when: not ansible_check_mode
+
+  handlers:
+    - name: Restart Prometheus
+      ansible.builtin.systemd_service:
+        name: prometheus
+        state: restarted
+        daemon_reload: true
+      when: not ansible_check_mode
+
+- name: Record OpenBao and runner status
+  hosts: control
+  become: true
+  tasks:
+    - name: Install the status script
+      ansible.builtin.copy:
+        src: "{{ playbook_dir | dirname }}/files/monitoring/homelab-status.sh"
+        dest: /usr/local/bin/homelab-status
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install the status service and timer
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item.name }}"
+        owner: root
+        group: root
+        mode: "0644"
+        content: "{{ item.content }}"
+      loop:
+        - name: homelab-status.service
+          content: |
+            # Managed by Ansible (homelab repo)
+            [Unit]
+            Description=Record OpenBao and runner status for node_exporter
+
+            [Service]
+            Type=oneshot
+            User=node_exporter
+            Group=node_exporter
+            ExecStart=/usr/local/bin/homelab-status
+            NoNewPrivileges=true
+            PrivateTmp=true
+            ProtectHome=true
+            ProtectSystem=strict
+            ReadWritePaths=/var/lib/node_exporter/textfile
+        - name: homelab-status.timer
+          content: |
+            # Managed by Ansible (homelab repo)
+            [Unit]
+            Description=Record OpenBao and runner status every 30 seconds
+
+            [Timer]
+            OnBootSec=30s
+            OnUnitActiveSec=30s
+            AccuracySec=1s
+
+            [Install]
+            WantedBy=timers.target
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Record the status once now
+      ansible.builtin.systemd_service:
+        name: homelab-status.service
+        state: started
+        daemon_reload: true
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Enable and start the status timer
+      ansible.builtin.systemd_service:
+        name: homelab-status.timer
+        enabled: true
+        state: started
+      when: not ansible_check_mode
+
+    - name: Wait until Prometheus has both status figures
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:9090/api/v1/query?query=count(%7B__name__%3D~%22homelab_openbao_sealed%7Chomelab_runner_service_up%22%7D)"
+        return_content: true
+      register: status_metrics
+      until: >-
+        status_metrics.status == 200 and
+        status_metrics.json.data.result | length == 1 and
+        status_metrics.json.data.result[0].value[1] | int == 2
+      retries: 20
+      delay: 3
+      when: not ansible_check_mode
+
+- name: Install kube-state-metrics
+  hosts: k3s_server
+  become: true
+  tasks:
+    - name: Create the homelab manifest directory
+      ansible.builtin.file:
+        path: /etc/homelab
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Copy the kube-state-metrics manifest
+      ansible.builtin.copy:
+        src: "{{ playbook_dir | dirname }}/files/k8s/kube-state-metrics.yaml"
+        dest: /etc/homelab/kube-state-metrics.yaml
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Apply kube-state-metrics
+      ansible.builtin.command: k3s kubectl apply -f /etc/homelab/kube-state-metrics.yaml
+      register: ksm_apply
+      changed_when: "ksm_apply.stdout is search(' (created|configured)')"
+      when: not ansible_check_mode
+
+    - name: Wait for kube-state-metrics to be ready
+      ansible.builtin.command: k3s kubectl -n kube-system rollout status deployment/kube-state-metrics --timeout=180s
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Wait until Prometheus reaches kube-state-metrics
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:9090/api/v1/query?query=up%7Bjob%3D%22kube-state-metrics%22%7D"
+        return_content: true
+      register: ksm_up
+      until: >-
+        ksm_up.status == 200 and
+        ksm_up.json.data.result | length == 1 and
+        ksm_up.json.data.result[0].value[1] == "1"
+      retries: 20
+      delay: 3
+      when: not ansible_check_mode

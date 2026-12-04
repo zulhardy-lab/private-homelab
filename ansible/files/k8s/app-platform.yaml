@@ -1,0 +1,233 @@
+# Shared, cluster-wide objects for app onboarding. Applied with an admin token by the homelab pipeline
+# (scripts/ci-homelab.sh) and the bootstrap, so changing this file needs the "platform" approval.
+#
+# homelab-app-deployer / homelab-app-reader / homelab-openbao-mint-deployer-token
+#                  : the rules every app namespace gets. Bound per namespace by app-deployer-rbac.yaml.tmpl
+#                    (RoleBindings only, so they never reach outside that namespace).
+# app-onboarder    : the account devops-projects' pipeline onboards new apps with (10-minute tokens through OpenBao).
+#                    It may only create app namespaces and the standard accounts/bindings inside them. It can't
+#                    delete anything, create Roles, read or create Secrets, or mint tokens.
+# homelab-app-onboarder (ValidatingAdmissionPolicy)
+#                  : what keeps app-onboarder inside app namespaces. RBAC alone can't limit which namespace names
+#                    it creates or which namespaces it labels. Load-bearing: devops-projects refuses to onboard if
+#                    this policy isn't enforcing (a server-side dry run that must be denied).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: homelab-app-deployer
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets", "controllerrevisions"]
+    verbs: ["get", "list", "watch"]
+  # Services and Ingresses (next rules): Trivy's KSV-0056, accepted for this file in .trivyignore.yaml.
+  - apiGroups: [""]
+    resources: ["services", "configmaps", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: homelab-app-reader
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+---
+# Bound to openbao-broker inside each app namespace: mint tokens for that namespace's "deployer" only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: homelab-openbao-mint-deployer-token
+rules:
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    resourceNames: ["deployer"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["serviceaccounts/token"]
+    resourceNames: ["deployer"]
+    verbs: ["create"]
+---
+# OpenBao's uat-deployer / prd-deployer roles pick namespaces by label, so the broker must read namespace labels.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: homelab-openbao-read-namespaces
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: homelab-openbao-read-namespaces
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-openbao-read-namespaces
+subjects:
+  - kind: ServiceAccount
+    name: openbao-broker
+    namespace: openbao
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: app-onboarder
+  namespace: openbao
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: homelab-app-onboarder
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "create", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    verbs: ["get", "create", "patch", "update"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["rolebindings"]
+    verbs: ["get", "create", "patch", "update"]
+  # "bind" lets it create RoleBindings to these ClusterRoles without holding their permissions itself.
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    resourceNames: ["homelab-app-deployer", "homelab-app-reader", "homelab-openbao-mint-deployer-token"]
+    verbs: ["bind"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: homelab-app-onboarder
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-app-onboarder
+subjects:
+  - kind: ServiceAccount
+    name: app-onboarder
+    namespace: openbao
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: openbao-mint-onboarder-token
+  namespace: openbao
+rules:
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    resourceNames: ["app-onboarder"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["serviceaccounts/token"]
+    resourceNames: ["app-onboarder"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: openbao-mint-onboarder-token
+  namespace: openbao
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: openbao-mint-onboarder-token
+subjects:
+  - kind: ServiceAccount
+    name: openbao-broker
+    namespace: openbao
+---
+# Applies to app-onboarder only (matchConditions). Everything it may create or change must look exactly like what
+# app-deployer-rbac.yaml.tmpl produces:
+#   namespaces    : <app>-<uat|prd>, labels app/env matching the name; existing
+#                   namespaces only if they already carry the app label (so it can't adopt kube-system & co.)
+#   SAs, bindings : only inside namespaces that carry the app label; SAs deployer / app-reader; the three standard
+#                   RoleBindings with their fixed ClusterRole and subject
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: homelab-app-onboarder
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["namespaces", "serviceaccounts"]
+      - apiGroups: ["rbac.authorization.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["rolebindings"]
+  matchConditions:
+    - name: onboarder-only
+      expression: "request.userInfo.username == 'system:serviceaccount:openbao:app-onboarder'"
+  variables:
+    - name: isNs
+      expression: "request.resource.resource == 'namespaces'"
+    - name: app
+      expression: "variables.isNs ? object.metadata.?labels['homelab.zulhardy/app'].orValue('') : ''"
+    - name: env
+      expression: "variables.isNs ? object.metadata.?labels['homelab.zulhardy/env'].orValue('') : ''"
+  validations:
+    - message: "App namespaces must be <app>-<uat|prd>, with matching homelab.zulhardy/app and /env labels, and no node-selector annotation"
+      expression: >-
+        !variables.isNs || (
+        variables.env in ['uat', 'prd'] &&
+        variables.app.matches('^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$') &&
+        !variables.app.startsWith('kube-') && !(variables.app in ['default', 'openbao']) &&
+        object.metadata.name == variables.app + '-' + variables.env &&
+        !object.metadata.?annotations['scheduler.alpha.kubernetes.io/node-selector'].hasValue())
+    - message: "app-onboarder may only change namespaces that are already app namespaces"
+      expression: >-
+        !variables.isNs || request.operation == 'CREATE' ||
+        oldObject.metadata.?labels['homelab.zulhardy/app'].hasValue()
+    - message: "app-onboarder may only create accounts and bindings inside app namespaces"
+      expression: >-
+        variables.isNs || namespaceObject.metadata.?labels['homelab.zulhardy/app'].hasValue()
+    - message: "app-onboarder may only create the service accounts deployer and app-reader"
+      expression: >-
+        request.resource.resource != 'serviceaccounts' || object.metadata.name in ['deployer', 'app-reader']
+    - message: "app-onboarder may only create the three standard RoleBindings"
+      expression: >-
+        request.resource.resource != 'rolebindings' || (
+        object.roleRef.kind == 'ClusterRole' &&
+        has(object.subjects) && size(object.subjects) == 1 && object.subjects[0].kind == 'ServiceAccount' && (
+        (object.metadata.name == 'deployer' && object.roleRef.name == 'homelab-app-deployer' &&
+        object.subjects[0].name == 'deployer' && object.subjects[0].namespace == request.namespace) ||
+        (object.metadata.name == 'app-reader' && object.roleRef.name == 'homelab-app-reader' &&
+        object.subjects[0].name == 'app-reader' && object.subjects[0].namespace == request.namespace) ||
+        (object.metadata.name == 'openbao-mint-deployer-token' &&
+        object.roleRef.name == 'homelab-openbao-mint-deployer-token' &&
+        object.subjects[0].name == 'openbao-broker' && object.subjects[0].namespace == 'openbao')))
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: homelab-app-onboarder
+spec:
+  policyName: homelab-app-onboarder
+  validationActions: ["Deny"]

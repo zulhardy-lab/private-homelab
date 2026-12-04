@@ -1,0 +1,138 @@
+# Descheduler: moves pods back into balance when their topologySpreadConstraints are no longer met.
+# Applied by ansible/playbooks/k3s.yml. Why it exists (docs/K3S.md, "Keeping pods spread"): Kubernetes checks a spread
+# constraint only when a pod is placed. After a node reboot, an autoscaler scale-in or a rolling update the pods can
+# end up all on one worker, and nothing moves them back on its own.
+# Based on the project's kubernetes/base and kubernetes/cronjob files for v0.37.0 (matches the cluster's Kubernetes
+# 1.37), with:
+#   - one plugin only (RemovePodsViolatingTopologySpreadConstraint, hard constraints only): it touches nothing that has
+#     no spread constraint, so profile-page and the system pods are left alone
+#   - at most 1 eviction per namespace per run, and only if the pod fits on another node: an app never loses both
+#     pods at once (the evicted pod is re-placed by the scheduler, which honours the same constraint)
+#   - kube-system skipped
+#   - RBAC cut down to what this plugin reads (no metrics, no Secrets, no leader-election Leases: it runs as a CronJob)
+#   - the image pinned by digest (manifest list for v0.37.0), resource requests and limits, a read-only root filesystem
+# Verified on the homelab on 2026-12-04: with the trimmed RBAC and these limits a run completes in ~3 s with no
+# permission errors, and it evicted one pod of an app deliberately left unbalanced (the replacement went to the
+# other worker). To re-check: kubectl -n kube-system create job descheduler-test --from=cronjob/descheduler
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: descheduler
+  namespace: kube-system
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: homelab-descheduler
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "namespaces", "pods", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/eviction"]
+    verbs: ["create"]
+  - apiGroups: ["scheduling.k8s.io"]
+    resources: ["priorityclasses"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["events.k8s.io"]
+    resources: ["events"]
+    verbs: ["create", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: homelab-descheduler
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-descheduler
+subjects:
+  - kind: ServiceAccount
+    name: descheduler
+    namespace: kube-system
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: descheduler-policy
+  namespace: kube-system
+data:
+  policy.yaml: |
+    apiVersion: descheduler/v1alpha2
+    kind: DeschedulerPolicy
+    maxNoOfPodsToEvictPerNamespace: 1
+    profiles:
+      - name: spread
+        pluginConfig:
+          - name: DefaultEvictor
+            args:
+              nodeFit: true
+          - name: RemovePodsViolatingTopologySpreadConstraint
+            args:
+              constraints:
+                - DoNotSchedule
+              namespaces:
+                exclude:
+                  - kube-system
+        plugins:
+          balance:
+            enabled:
+              - RemovePodsViolatingTopologySpreadConstraint
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: descheduler
+  namespace: kube-system
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 3600
+      backoffLimit: 0
+      template:
+        spec:
+          priorityClassName: system-cluster-critical
+          serviceAccountName: descheduler
+          automountServiceAccountToken: true
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: descheduler
+              # v0.37.0
+              image: registry.k8s.io/descheduler/descheduler@sha256:88deef34ff5c85cb69676d7073dd641bd5c35b156bc1ef4a35ca8fbf9644da98
+              command: ["/bin/descheduler"]
+              args:
+                - --policy-config-file=/policy/policy.yaml
+                - --v=2
+              volumeMounts:
+                - name: policy
+                  mountPath: /policy
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 250m
+                  memory: 192Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+          volumes:
+            - name: policy
+              configMap:
+                name: descheduler-policy

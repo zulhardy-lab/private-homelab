@@ -1,0 +1,166 @@
+# Changelog
+
+## Unreleased
+
+### Changed
+
+- Dashboard follows the cluster: VMs are no longer a fixed list of three. They are whatever Prometheus scrapes plus the
+  nodes the cluster reports, so a worker added to or removed from the inventory appears or disappears in the VM cards,
+  totals, graph, pods-per-node list, legend, network diagram (workers stack three to a column) and topology within one
+  refresh. New workers get a colour that stays with them. **Constraint:** CPU, RAM and disk need the node's
+  `node_exporter` scraped (re-run `monitoring.yml` after adding it to the inventory).
+- Dashboard clock defaults to 12-hour format (the 12H/24H switch is unchanged).
+- Dashboard remembers the open tab across a refresh (`#net`, `#topo` in the address).
+- Dashboard network diagram labels are smaller (like the legend).
+- Pods on a node that stops answering now move after **30 seconds** instead of Kubernetes' 300 (`k3s.yml` sets the
+  API server's `default-not-ready-toleration-seconds` and `default-unreachable-toleration-seconds` from
+  `node_failure_toleration_seconds` in `group_vars/all.yml`). **Why:** a homelab does not need to wait 5 minutes for
+  a failover (seen when k8s02 was shut down). **Behavior:** with node detection (about 40 s) pods are back in about
+  70 s; it is added to pods when they are created, so existing pods keep 300 s until restarted. **Constraints:**
+  restarts k3s on master01 once when applied; a short wait can move pods during a brief network outage. Documented in
+  `docs/K3S.md`, "When a node goes down".
+- App pod rule relaxed: each app needs a minimum of 2 pods, no longer "one on each node". Spreading across workers
+  is optional and set in the app's manifests. Updated `AGENTS.md`, `README.md`, `docs/K3S.md` and the `k3s.yml` header.
+- kube-state-metrics now runs **2 replicas**, one per worker (`kube-state-metrics.yaml`, `topologySpreadConstraints`).
+  **Why:** with one replica, shutting down the worker it ran on stopped all cluster figures (the dashboard showed "No
+  cluster data") until the pod was recreated. **Behavior:** the replicas are not sharded, both serve the same data and
+  Prometheus reaches either through the fixed Service address; if one worker goes down the Service stops using its
+  replica once Kubernetes marks the pod not ready (about 40 s), without waiting for a new pod. **Constraints:** about
+  32 Mi more memory per replica; one more pod on a worker.
+
+### Added
+
+- `docs/AddNodeManual.md`: how a user adds an **extra worker by hand** (local inventory edit, trusting its SSH host
+  key, key copy, installing Python, `base.yml` + `k3s.yml`, optional monitoring), what the pipeline will and won't do
+  for it, why existing apps don't move to it, and troubleshooting. Documentation only: the repository stays
+  master01 + k8s01 + k8s02 and the inventory, dashboard and README are unchanged. Steps 1 to 6 were done on the
+  homelab; removing a node is marked unverified.
+- Descheduler (`ansible/files/k8s/descheduler.yaml`, applied by `k3s.yml`): a CronJob in `kube-system`, every 5
+  minutes, that evicts a pod whose `DoNotSchedule` spread constraint is no longer met, so the scheduler re-places it
+  on the other worker. **Purpose:** apps drifted to one worker after a host restart and a rollout, and nothing moved
+  them back (`bugfixes.md`). **Behavior:** only the `RemovePodsViolatingTopologySpreadConstraint` plugin; at most 1
+  eviction per namespace per run, only if the pod fits elsewhere; `kube-system` skipped; PodDisruptionBudgets
+  respected. **Constraints:** v0.37.0, image pinned by digest; RBAC trimmed from upstream (no metrics, Secrets or
+  Leases); verified on the homelab on 2026-12-04 (clean run, and one eviction of a deliberately unbalanced
+  `dreadnought-uat` that re-placed on the other worker). Apps without a spread constraint (such as `profile-page`) are not touched.
+- Dashboard **Topology** view: home network, Traefik, applications and pods grouped by node, from kube-state-metrics
+  (no new permissions). Pods, applications and nodes appear and disappear as the cluster changes, with a list of
+  changes since the page was opened. `/api/state` gained `topology`.
+- The dashboard tests check that `app.js` has no syntax errors (when Node.js is installed).
+- Dashboard graph: CPU, memory and disk tabs, a Live view (last minute, every 5 seconds) and 15, 30 and 60 minute
+  ranges (`/api/graph`). It replaces the CPU-only last-60-minutes graph and the memory bars under it.
+- The PR checks run the dashboard's unit tests (`scripts/lint.sh`, check `lint`).
+- Dashboard with live data on ops01 (`dashboard/server.py`, `ansible/playbooks/dashboard.yml`):
+  `http://192.168.0.102:8080`, no login. A standard-library Python service reads Prometheus and GitHub's public
+  pipeline runs; anything it can't read shows as unknown. The homelab pipeline runs the playbook
+  (`scripts/ci-homelab.sh`), and `dashboard/**` changes now start the pipeline (`homelab.yml`).
+- Monitoring, cluster and status data (`monitoring.yml`): kube-state-metrics 2.20.0 in `kube-system` (list/watch on
+  nodes, pods, deployments, autoscalers and Ingresses only; fixed ClusterIP `10.43.0.200`; image pinned by digest),
+  and a `homelab-status` timer on ops01 that records whether OpenBao is sealed and the runner service is up. Prometheus
+  collects both.
+- Monitoring (`ansible/playbooks/monitoring.yml`, `docs/MONITORING.md`): node_exporter 1.13.1 on every VM (its LAN
+  address, port 9100, no login) and Prometheus 3.16.0 on ops01 (`127.0.0.1:9090` only; 15 days, 4 GB cap), as systemd
+  services with pinned checksums. The homelab pipeline now runs this playbook (`scripts/ci-homelab.sh`). The one-time
+  bootstrap doesn't: on a rebuilt homelab it is installed by the next pipeline run.
+- Homelab dashboard, first version (`dashboard/`): a static page with VM totals, per-VM CPU, memory and disk, a usage
+  heatmap, pods per node, a pod list, application links, a pipeline feed, alerts and an interactive 2D/3D network
+  diagram. **Sample data only**: not connected to anything, not installed on a VM and not deployed by a pipeline.
+  Plain HTML, CSS and JavaScript with bundled fonts (SIL Open Font License); a Content-Security-Policy blocks remote
+  loads. Local tests: `python3 -m unittest discover -s dashboard/tests` (not run by the PR checks).
+- Self-service app onboarding: a folder under devops-projects' `apps/` is enough to onboard an app, without a change
+  here and without an admin credential. New `ansible/files/k8s/app-platform.yaml` (applied by the homelab pipeline
+  and the bootstrap): the shared ClusterRoles `homelab-app-deployer`, `homelab-app-reader` and
+  `homelab-openbao-mint-deployer-token`; the `app-onboarder` account (namespace `openbao`), which may only create
+  app namespaces, the `deployer` / `app-reader` accounts and the three standard RoleBindings (via `bind`, no Role
+  creation, no deletes, no Secrets); and the ValidatingAdmissionPolicy `homelab-app-onboarder`, which confines it to
+  `<app>-dev` / `<app>-prd` namespaces whose labels and node pin match their name.
+- OpenBao (`scripts/bootstrap-automation.sh`): Kubernetes roles `app-onboarder`, `dev-deployer` and `prd-deployer`
+  (the last two select namespaces by `homelab.zulhardy/env` + `homelab.zulhardy/app` labels instead of one role per
+  app), policy and GitHub login role `projects-onboard` (devops-projects `apps.yml`, no environment). The broker may
+  now `get` namespaces, to evaluate the label selector.
+- Bootstrap self-tests: a DEV deployer role can't mint a PRD token (and the reverse); `app-onboarder` can create a
+  valid app namespace but not a mislabelled one, `kube-guard-dev`, a label on `kube-system` or a Secret (server-side
+  dry runs).
+- `scripts/lib/app-platform.sh`: `apply_app_platform` and `onboarded_apps`, shared by the pipeline and the bootstrap.
+- Trivy now scans the deployer's rules (they moved from the `.tmpl` file into `app-platform.yaml`) and flags
+  KSV-0056 (create/patch Services and Ingresses). Accepted in the new `.trivyignore.yaml`, for that ID in
+  `app-platform.yaml` only (Trivy doesn't honour inline `trivy:ignore` comments in Kubernetes YAML): apps need their
+  own Service and Ingress, only inside their namespace, with no Endpoints, EndpointSlices, NetworkPolicies or
+  deletes. The permissions themselves are unchanged. `scripts/security-scan.sh` reads `.trivyignore.yaml` (scoped by
+  ID and path) in preference to a plain `.trivyignore`.
+
+- `docs/OPENBAO.md`, "Leftover root token": how to revoke a temporary root token that the bootstrap couldn't
+  revoke, by its accessor, without putting recovery keys on a command line.
+
+### Changed
+
+- **Ported to the V2 layout: Debian 13.8 and master01 / k8s01 / k8s02.** Hosts are `master01` (192.168.0.110, control
+  plane, runner, OpenBao, Ansible), `k8s01` (192.168.0.111) and `k8s02` (192.168.0.112), replacing ops01 / dev01 /
+  prd01 on Ubuntu 26.04. `base.yml` now requires Debian 13 and installs `sudo`, `curl`, `acl` and friends; Ansible and
+  the bootstrap use the normal `sudo` (the `sudo.ws` workaround is gone). Runner name `master01`, labels
+  `homelab,master`. The repo is `zulhardy-lab/homelab-V2` (ID 1482059163) in the bootstrap, login helper and dashboard.
+- **UAT and PRD both run on both workers.** The `dev` environment is now `uat`: namespaces `<app>-uat` / `<app>-prd`,
+  OpenBao roles `uat-deployer` / `prd-deployer`, login role and policy `projects-uat`, GitHub environment `uat` in
+  devops-projects (rename it there too). The node `env` labels, the namespace node-selector annotation and the
+  `PodNodeSelector` admission plugin are gone; the admission policy now rejects a node-selector annotation. master01 is
+  tainted `control-plane:NoSchedule` so it runs no apps. Every app is expected to run at least 2 pods, one per worker.
+- BOOTSTRAP.md: new step 5.3b installs `python3` on the workers before the first Ansible run (minimal Debian has none).
+- Dashboard: hosts, IPs, `uat` naming and the repo name follow the new layout; tests updated.
+- Larger text, hexagons and spacing in the Topology view.
+- The dashboard's tabs are now called Dashboard, Network Diagram and Topology.
+- The network diagram draws every app pod on dev01 and prd01 (it showed at most three): seven squares per VM, then
+  a "+N" count whose hover text names the rest. The legend explains the squares.
+- The dashboard network diagram's boxes and text are larger, and the diagram scales to fill its space.
+- The dashboard network diagram's links now end at the edges of the boxes, so they no longer cross box labels.
+- Prometheus reads node_exporter every 5 seconds instead of every 15, for the live graph: more data on disk (the
+  4 GB cap still applies).
+- `ansible/files/k8s/app-deployer-rbac.yaml.tmpl`: now also holds the app Namespace (labels and node-selector in one
+  object, so onboarding is a single apply), and its RoleBindings point at the shared ClusterRoles instead of
+  per-namespace Roles (same permissions). Placeholders are `__APP__` / `__ENV__`.
+- `scripts/onboard-app.sh`: one `kubectl apply` per environment; it no longer writes OpenBao roles, so it can run as
+  `app-onboarder` (from devops-projects) as well as with an admin token.
+- `scripts/ci-homelab.sh` step 4 and bootstrap step 8: apply `app-platform.yaml`, move existing app namespaces off
+  their old per-namespace Roles (one-time; a RoleBinding's roleRef can't be changed, so those bindings are recreated),
+  then re-apply the template to every app found by its `homelab.zulhardy/app` namespace label.
+- OpenBao policy `platform` can no longer create or change `kubernetes/roles/*`: nothing in the pipeline needs it.
+  `projects-dev` / `projects-prd` keep `dev-*` / `prd-*` until devops-projects has switched to `dev-deployer` /
+  `prd-deployer`.
+- Docs (`README.md`, `AGENTS.md`, `docs/AUTOMATION.md`, `docs/OPENBAO.md`, `docs/BOOTSTRAP.md`): adding an app is one
+  PR in devops-projects; what an app gets is still decided here.
+
+- `.gitattributes` (new): every text file is stored and checked out with LF line endings on every OS, so local
+  shellcheck and yamllint runs on Windows see the same files as CI. `docs/agent-rules/project-knowledge.md`, the
+  only file stored with CRLF, was renormalized to LF (line endings only, no content change). See bugfixes.md.
+
+- `README.md`: "What's in this repo" lists `docs/changelog/`.
+- `docs/changelog/bugfixes.md`: "Open Issues" lists the findings from the 2026-11-30 compliance audit that are still
+  open.
+- `docs/changelog/bugfixes.md`: only S1, S3(b), S5, D1 and D2 remain under "Open Issues". The other audit findings
+  moved to "Fixed Issues", subsection "Accepted Risks", marked Accepted Risk, Deferred or Won't Fix. None of them was
+  fixed by this change.
+
+- `AGENTS.md`: `platform` and `projects-check` / `projects-dev` / `projects-prd` are now correctly described as
+  OpenBao GitHub-login roles set up by `scripts/bootstrap-automation.sh` (they were called "Ansible roles"; the repo
+  has playbooks only, no Ansible roles).
+- `docs/agent-rules/project-knowledge.md`: title is now "Project Knowledge Rules", the instruction to read
+  `PROJECT_KNOWLEDGE.md` now points at the file's real path, and the history files are referred to by their real
+  paths, `docs/changelog/changelog.md` and `docs/changelog/bugfixes.md` (they were `CHANGELOG.md` and `BUGFIXES.md`).
+
+### Fixed
+
+- `scripts/bootstrap-automation.sh`: OpenBao recovery keys are no longer passed to `python3` as command-line
+  arguments, where any local user could read them. They now go through stdin. Entering fewer than 2 keys stops the
+  script immediately with a clear message. See bugfixes.md.
+- `scripts/bootstrap-automation.sh`: a failed revoke of the temporary root token is no longer silent. The script
+  shows the error, prints the token's accessor and exits 1. If the token lookup fails, only bao's error is shown
+  (no Python traceback). See bugfixes.md.
+
+### Removed
+
+- The dashboard network diagram's 3D view, with its 2D/3D switch, rotate buttons and drag to rotate. The diagram is
+  now 2D only, at a fixed size: the zoom buttons, scroll to zoom and reset are gone too.
+- The Hyper-V host in the dashboard: its box and legend entry in the network diagram, and the footer note that it
+  isn't monitored.
+- The dashboard's sample data (`dashboard/static/sample.js`).
+- `homelab_apps` (`ansible/inventory/group_vars/all.yml`) and its reader `scripts/lib/homelab-apps.sh`: the manual
+  app allowlist. Apps that were onboarded stay onboarded (they're found by their namespace label).

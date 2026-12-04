@@ -1,0 +1,18 @@
+# Managed by Ansible (homelab repo)
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: node
+    # Every 5 seconds, for the dashboard's live graph.
+    scrape_interval: 5s
+    static_configs:
+{% for host in groups['homelab'] %}
+      - targets: ["{{ hostvars[host]['k3s_node_ip'] }}:9100"]
+        labels:
+          instance: "{{ host }}"
+{% endfor %}
+
+  - job_name: kube-state-metrics
+    static_configs:
+      - targets: ["{{ kube_state_metrics_address }}"]

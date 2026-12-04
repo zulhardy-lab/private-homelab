@@ -1,0 +1,47 @@
+---
+# GitHub Actions self-hosted runner (pinned version + checksum).
+# Checksum computed from the release tarball on 2026-11-26.
+runner_version: "2.338.2"
+runner_sha256: "baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40"
+runner_user: gha-runner
+runner_dir: /opt/actions-runner
+runner_name: master01
+runner_labels: "homelab,master"
+
+# Registered at ORGANIZATION level, so one runner serves every repo in the org (homelab and devops-projects).
+# The org's runner group must allow public repositories (docs/BOOTSTRAP.md, step 6).
+runner_org_url: "https://github.com/zulhardy-lab"
+
+# k3s (lightweight Kubernetes), pinned version + checksum.
+# Checksum from the release's sha256sum-amd64.txt, and re-computed from the binary, on 2026-11-26.
+k3s_version: "v1.37.2+k3s1"
+k3s_sha256: "265b3ee6a3198ef14033c63ef46cbb32370d83795199fb6d1b01f21575eddbda"
+k3s_server_ip: "192.168.0.110"
+k3s_admin_user: zulhardy # gets a kubeconfig on master01 (cluster admin)
+# How long a pod stays on a node that stopped answering before it is moved (Kubernetes' default is 300 s). Applies to
+# pods created after the setting changes; a homelab can afford a short wait, a busy cluster usually can't (docs/K3S.md).
+node_failure_toleration_seconds: 30
+
+# OpenBao (secrets vault) on master01, official .deb from the GitHub release, pinned + checksum.
+# Checksum from the release's checksums.txt, and re-computed from the .deb, on 2026-11-26.
+openbao_version: "2.7.3"
+openbao_deb_sha256: "0800c71469c1d7a5d5c9fb37ce0e441cad97d9fe122dab70391c8371e290b935"
+openbao_addr: "https://127.0.0.1:8200"
+
+# Pipeline access to the VMs (see ansible/playbooks/automation-access.yml)
+automation_user: automation
+automation_ssh_ca_mount: ssh-client-signer # OpenBao SSH engine that signs the pipeline's 10-minute certificates
+
+# Monitoring (ansible/playbooks/monitoring.yml, docs/MONITORING.md), pinned versions + checksums.
+# Checksums are the SHA-256 digests GitHub reports for the release archives, read on 2026-11-30.
+prometheus_version: "3.16.0"
+prometheus_sha256: "68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34"
+prometheus_retention_time: "15d"
+prometheus_retention_size: "4GB"
+# kube-state-metrics' fixed address: the Service in ansible/files/k8s/kube-state-metrics.yaml (image pinned there).
+kube_state_metrics_address: "10.43.0.200:8080"
+node_exporter_version: "1.13.1"
+node_exporter_sha256: "5c00c5234f1ee45900b25539a5a0ab82146a098c15c16a4ec3bc855b597a6477"
+
+# Homelab dashboard (ansible/playbooks/dashboard.yml, dashboard/README.md): port on master01's LAN address.
+dashboard_port: 8080
