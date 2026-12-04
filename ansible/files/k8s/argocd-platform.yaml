@@ -1,9 +1,7 @@
 # What ArgoCD watches in this phase (docs/ARGOCD.md): the two platform manifests it OBSERVES, with MANUAL sync.
 # Applied by ansible/playbooks/argocd.yml after ArgoCD is up.
 #
-# The repository is PRIVATE, so ArgoCD reads it over SSH with a read-only deploy key. The key is a Secret created by
-# hand in the cluster (docs/ARGOCD.md, "Repository access"), never stored in Git. Until it exists the Applications
-# show a comparison error ("authentication required") instead of Synced; nothing running is affected.
+# The repository is public, so ArgoCD reads it over HTTPS and needs no credential.
 #
 # Ansible still applies these two files (k3s.yml, monitoring.yml), so nothing here changes what runs. The
 # Applications only show whether the cluster matches Git; they change the cluster only when someone presses Sync.
@@ -19,7 +17,7 @@ metadata:
 spec:
   description: Platform manifests of private-homelab that run in kube-system
   sourceRepos:
-    - git@github.com:zulhardy-lab/private-homelab.git
+    - https://github.com/zulhardy-lab/private-homelab.git
   destinations:
     - server: https://kubernetes.default.svc
       namespace: kube-system
@@ -51,7 +49,7 @@ spec:
     spec:
       project: platform
       source:
-        repoURL: git@github.com:zulhardy-lab/private-homelab.git
+        repoURL: https://github.com/zulhardy-lab/private-homelab.git
         targetRevision: main
         path: ansible/files/k8s
         directory:

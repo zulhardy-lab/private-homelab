@@ -16,7 +16,7 @@
 export BAO_ADDR="https://127.0.0.1:8200"
 export BAO_CACERT="/etc/openbao/tls-ca.crt"
 OPENBAO_AUDIENCE="openbao-homelab"
-GITHUB_REPO_API="https://api.github.com/repos/zulhardy-lab/homelab-V2"
+GITHUB_REPO_API="https://api.github.com/repos/zulhardy-lab/private-homelab"
 
 # Defence in depth: if someone deleted the environment's protection rule (or GitHub auto-created the environment
 # without one), refuse to continue instead of deploying without the approval.

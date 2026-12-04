@@ -2,11 +2,11 @@
 
 Date: 2026-12-04. Status: approved. Repo: `homelab-V2`, moved to `private-homelab`.
 
-> **Amendment (same day, owner's decision):** the work moved to the private repository
-> `zulhardy-lab/private-homelab`. Consequences: the Applications' source is `git@github.com:zulhardy-lab/private-homelab.git`,
-> read with a read-only deploy key held in a Secret created by hand (no secret in Git; the playbook does not create
-> it); this repo's pipeline and OpenBao roles still need re-bootstrapping for it. Everything else below is unchanged.
-> Where the text below says `homelab-V2` or "the repo is public", read `private-homelab` and the deploy key.
+> **Amendment (same day, owner's decision):** the work moved to the repository `zulhardy-lab/private-homelab`, which
+> is **public** (the owner tried private first, but a private repo on the Free plan cannot enforce branch rules or
+> environment approvals). The Applications' source is `https://github.com/zulhardy-lab/private-homelab.git`, read with
+> no credential, as in the original design. The pipeline scripts now name this repo (name and ID); OpenBao still has to
+> be re-bootstrapped for it. Where the text below says `homelab-V2`, read `private-homelab`.
 
 ## Intent and why
 

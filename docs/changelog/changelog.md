@@ -35,7 +35,7 @@
   whether the cluster matches Git, and learn Applications, ApplicationSets and drift detection before any
   automation. **Behavior:** installed into namespace `argocd` by the pipeline (after the `platform` approval); an
   ApplicationSet creates two Applications, `kube-state-metrics` and `descheduler`, that track `main` with **manual
-  sync only**; the UI is at `http://argocd.192.168.0.111.nip.io`; it reads this private repository over SSH with a read-only deploy key that is created by hand as a Secret (`docs/ARGOCD.md`, "Repository access"), never stored in Git. Ansible still applies both files, so nothing that
+  sync only**; the UI is at `http://argocd.192.168.0.111.nip.io`; it reads this public repository over HTTPS, so it needs no credential. Ansible still applies both files, so nothing that
   runs changes unless someone presses Sync. **Constraints:** OpenBao, `app-platform.yaml` and the RBAC bootstrap files
   are not managed by ArgoCD; no auto-sync, self-heal, app-of-apps or app deployments yet; the `platform` project limits
   Applications to this repo and `kube-system`; Applications have no deletion finalizer, so removing ArgoCD leaves the
