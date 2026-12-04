@@ -13,6 +13,13 @@
 
 ### Changed
 
+- `k8s03` (192.168.0.113, the worker added by hand) is now in `hosts.ini` and `automation.ini`, in `k3s_agent`, and in
+  the bootstrap's SSH self-test and old-node check. **Why:** the pipeline's inventory listed three VMs, so each run of
+  `monitoring.yml` dropped `k8s03` from Prometheus and then failed its wait (Prometheus still counted the removed
+  node's last reading as up for 5 minutes), and `network.yml` could not see the node. **Behavior:** every pipeline
+  playbook now also runs on `k8s03` over SSH as `automation` (certificate from OpenBao). **Constraints:** `k8s03` needs
+  the `automation` user and SSH trust first: run `automation-access.yml` against it by hand before the next pipeline
+  run, or that run fails with `k8s03: unreachable`. `docs/AddNodeManual.md` says which repo does what.
 - Dashboard follows the cluster: VMs are no longer a fixed list of three. They are whatever Prometheus scrapes plus the
   nodes the cluster reports, so a worker added to or removed from the inventory appears or disappears in the VM cards,
   totals, graph, pods-per-node list, legend, network diagram (workers stack three to a column) and topology within one

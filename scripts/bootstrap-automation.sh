@@ -233,7 +233,7 @@ mapfile -t deploy_apps < <(onboarded_apps)
 echo "== 9. Self-tests"
 ssh-keygen -q -t ed25519 -N '' -f "${work}/id"
 bao write -field=signed_key ssh-client-signer/sign/automation public_key=@"${work}/id.pub" valid_principals=automation > "${work}/id-cert.pub"
-for h in 127.0.0.1 192.168.0.111 192.168.0.112; do
+for h in 127.0.0.1 192.168.0.111 192.168.0.112 192.168.0.113; do
   out="$(ssh -i "${work}/id" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o BatchMode=yes \
           "automation@${h}" 'sudo -n true && echo "$(hostname): automation can sudo"' 2>&1)" || true
   printf '  %-16s %s\n' "${h}" "${out}"
@@ -270,13 +270,13 @@ printf '  %-30s new app:%s  wrong env label:%s  kube-guard-uat:%s  label kube-sy
   "$(ko_allowed create namespace kube-guard-uat)" \
   "$(ko_allowed label namespace kube-system homelab.zulhardy/app=x homelab.zulhardy/env=uat)" \
   "$(ko_allowed create secret generic selftest -n kube-system)"
-echo "  Expected: all 3 hosts 'automation can sudo'; each deployer deploy:yes, everything else no;"
+echo "  Expected: all 4 hosts 'automation can sudo'; each deployer deploy:yes, everything else no;"
 echo "            app-onboarder new app:yes, everything else no"
-echo "  Nodes (expected: master01 control-plane, k8s01 and k8s02 Ready):"
+echo "  Nodes (expected: master01 control-plane, k8s01, k8s02 and k8s03 Ready):"
 kubectl get nodes | sed 's/^/    /'
 echo "  App namespaces (<app>-uat and <app>-prd both run on both workers):"
 kubectl get namespaces -l homelab.zulhardy/app -L homelab.zulhardy/env | sed 's/^/    /'
-old_nodes="$(kubectl get nodes -o name | sed 's|node/||' | grep -vxE 'master01|k8s01|k8s02' || true)"
+old_nodes="$(kubectl get nodes -o name | sed 's|node/||' | grep -vxE 'master01|k8s01|k8s02|k8s03' || true)"
 [ -z "${old_nodes}" ] || echo "  Old node entries to remove yourself (docs/K3S.md, 'Renaming nodes'): ${old_nodes//$'\n'/ }"
 
 echo "== GitHub repos and environments (approval gates)"
