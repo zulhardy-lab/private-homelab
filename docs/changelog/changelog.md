@@ -55,7 +55,9 @@
   the pods to DNS, the dreadnought pods and Cloudflare. The tunnel token is a Secret created by hand, never in the
   repo; the public hostname and the Cloudflare Access policy are set in the Cloudflare dashboard. **Constraints:** the
   playbook is run by hand and is not in the pipeline; ArgoCD does not manage it (its `platform` project is
-  `kube-system` only). Not yet applied or verified on the homelab.
+  `kube-system` only). Applied and verified on 2026-12-04 with `dreadnought` (PRD): Healthy, 2 replicas on two workers, the game loads through
+  Cloudflare; the NetworkPolicy's blocking was not tested. The doc follows Cloudflare's current screens (add the route
+  after the connector runs).
 - ArgoCD v3.6.4 in the cluster (`ansible/playbooks/argocd.yml`, `ansible/files/k8s/argocd.yaml`,
   `ansible/files/k8s/argocd-platform.yaml`, `docs/ARGOCD.md`), phase 1 of learning GitOps. **Purpose:** see in a UI
   whether the cluster matches Git, and learn Applications, ApplicationSets and drift detection before any
