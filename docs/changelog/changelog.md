@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Fixed
+
+- The host firewall now always allows `k8s03` (192.168.0.113), the worker added by hand, on the cluster ports (6443,
+  10250, 8472) and node-to-node SSH, through the new `firewall_extra_node_ips` in `group_vars/all.yml`. **Problem:**
+  the allowed-node list came only from the inventory in use, and the pipeline's `automation.ini` does not list `k8s03`,
+  so applying `network.yml` with it would have cut `k8s03` off from the API. **Behavior:** addresses are merged with
+  the inventory's and listed once; nothing else changes. Apply `network.yml` to `k8s03` itself by hand with your local
+  inventory.
+
 ### Changed
 
 - Dashboard follows the cluster: VMs are no longer a fixed list of three. They are whatever Prometheus scrapes plus the

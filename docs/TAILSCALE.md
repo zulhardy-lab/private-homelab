@@ -130,6 +130,11 @@ pipeline use).
 
 ## Adding a worker
 
+The rules list the VMs from the inventory plus `firewall_extra_node_ips` in `group_vars/all.yml`. The worker added by
+hand (`k8s03`, 192.168.0.113) is in that list, so it stays allowed even when the playbook runs with the pipeline's
+inventory, which does not know it. To keep it out of the pipeline but still firewalled and on the tailnet, run
+`network.yml` against it by hand with your local inventory (the one that lists it).
+
 The rules list the VMs from the inventory. After adding a worker to the inventory, run `network.yml` (all VMs, not
 `--limit`) **before** `k3s.yml`, or the new worker is blocked from the API on master01 and cannot join. Then join it to
 the tailnet. `docs/AddNodeManual.md` has the full order. Removing a worker: remove it from the inventory and run

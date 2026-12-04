@@ -22,6 +22,17 @@ it to "Fixed Issues" with its problem, root cause, fix and regression risk.
 
 ## Fixed Issues
 
+#### Firewall would have cut off the hand-added worker (2026-12-04)
+- **Problem:** found before `network.yml` was applied anywhere. The firewall's allowed-node set came only from the
+  inventory in use. `k8s03` (192.168.0.113, added by hand) is not in the pipeline's `automation.ini`, so a run with that
+  inventory would drop its traffic to the API (6443), kubelet (10250) and Flannel (8472), and the node would leave the
+  cluster. The first sign was `monitoring.yml` failing because the pipeline had silently removed `k8s03` from Prometheus.
+- **Root cause:** the rules trusted the inventory as the list of cluster nodes, but the cluster has a node the pipeline
+  inventory does not know.
+- **Fix:** `firewall_extra_node_ips` in `group_vars/all.yml` (192.168.0.113), merged with the inventory's addresses.
+- **Regression risk:** any other node added by hand must be added to that list too (`docs/TAILSCALE.md`, "Adding a
+  worker"). Not yet applied on the cluster; check `kubectl get nodes` after each VM.
+
 #### ArgoCD landed in the `default` namespace (2026-12-04)
 - **Problem:** the first pipeline run of `argocd.yml` ended with "deployments.apps argocd-redis not found" in
   namespace `argocd`, although "Apply ArgoCD" said ok. All ArgoCD Deployments, the StatefulSet, Services, ConfigMaps,
