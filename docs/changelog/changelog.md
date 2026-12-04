@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- `AGENTS.md` named the UAT login role `projects-dev`; it is `projects-uat` (environment `uat`), as
+  `scripts/bootstrap-automation.sh` creates it and `docs/OPENBAO.md` describes it. Documentation only: no role or
+  pipeline changed (`bugfixes.md`).
 - `network.yml --check` no longer fails on a VM that has no Tailscale yet: the unpack, the service starts and the
   handlers and the command links are skipped in check mode (`bugfixes.md`). A real run is unchanged.
 - The host firewall now always allows `k8s03` (192.168.0.113), the worker added by hand, on the cluster ports (6443,

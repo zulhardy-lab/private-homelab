@@ -22,6 +22,20 @@ it to "Fixed Issues" with its problem, root cause, fix and regression risk.
 
 ## Fixed Issues
 
+#### `AGENTS.md` still named the UAT login role `projects-dev` (2026-12-04)
+- **Problem:** `AGENTS.md` listed devops-projects' OpenBao login roles as `projects-check` / `projects-onboard` /
+  `projects-dev` / `projects-prd`. The UAT role is `projects-uat` (GitHub environment `uat`). An agent designing a new
+  devops-projects app read it and concluded the platform still used a `dev` environment, which would have led to a
+  needless rename on one side.
+- **Root cause:** the change that renamed the `dev` environment to `uat` (changelog, "UAT and PRD both run on both
+  workers") updated `scripts/bootstrap-automation.sh`, `docs/OPENBAO.md` and `docs/AUTOMATION.md` but not
+  `AGENTS.md`. An earlier `AGENTS.md` correction (roles described as OpenBao login roles, not Ansible roles) was made
+  while the role was still `projects-dev`, and the name was not revisited.
+- **Fix:** `AGENTS.md` says `projects-uat`. The remaining `projects-dev` mentions are correct: the old-role cleanup
+  list in `scripts/bootstrap-automation.sh` and past changelog entries.
+- **Regression risk:** none; documentation only, no role, policy or pipeline changed. When an environment or role
+  is renamed again, search the whole repo for the old name, `AGENTS.md` included.
+
 #### `network.yml --check` failed on a VM without Tailscale (2026-12-04)
 - **Problem:** the dry run recommended in `docs/TAILSCALE.md` stopped at "Unpack Tailscale" with `dest
   '/opt/tailscale/1.106.4' must be an existing dir`.
