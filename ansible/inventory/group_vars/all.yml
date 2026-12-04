@@ -48,6 +48,12 @@ homelab_lan_cidr: "192.168.0.0/24" # the home network; may reach SSH, the dashbo
 # Step 1 keeps SSH open to the whole home network so a mistake cannot lock you out. After Tailscale works on every
 # VM and you have tested SSH over it, set this to false so SSH is reachable from the tailnet only.
 firewall_ssh_from_lan: true
+# Cluster nodes that are not in the inventory this playbook runs with (the pipeline's automation.ini lists only the
+# three base VMs). They are let in on the cluster ports (6443, 10250, 8472) and SSH between nodes, so the firewall can
+# never cut one off by being applied from the wrong inventory. A node that is also in the inventory is listed once.
+# k8s03: the worker added by hand (docs/AddNodeManual.md).
+firewall_extra_node_ips:
+  - "192.168.0.113"
 # Tailscale static binaries from pkgs.tailscale.com, pinned + checksum (the .sha256 file Tailscale publishes next to
 # the tarball, read on 2026-12-04).
 tailscale_version: "1.106.4"
