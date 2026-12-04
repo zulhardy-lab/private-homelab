@@ -1,8 +1,11 @@
 # Adding a worker node by hand
 
 This guide is for you if you want an **extra worker** on top of the homelab's standard layout (master01 plus the workers
-k8s01 and k8s02). It is optional. **The repository stays a three-VM setup**: nothing here is meant to be merged, and
-the homelab pipeline does not manage the extra node (see [What the pipeline will and won't do](#what-the-pipeline-will-and-wont-do)).
+k8s01 and k8s02). It is optional. **In the template repository (homelab-V2) the setup stays three VMs**: nothing here is
+meant to be merged, and the homelab pipeline does not manage the extra node (see
+[What the pipeline will and won't do](#what-the-pipeline-will-and-wont-do)). **In this repository (private-homelab),
+`k8s03` is in both inventories** (`hosts.ini` and `automation.ini`), so the pipeline manages it like the others; the
+section below describes the three-VM case.
 
 The example adds a worker called `k8s03` at `192.168.0.113`. Use your own name and address.
 
