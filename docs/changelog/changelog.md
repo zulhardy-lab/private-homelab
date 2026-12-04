@@ -43,6 +43,18 @@
   left out; images pinned by digest; Trivy findings on the vendored manifest are accepted per ID in
   `.trivyignore.yaml`. When auto-sync is added, a merge to `main` will no longer wait for the `platform` approval for
   those files (see `docs/ARGOCD.md`, "Open decisions"). Not yet verified on the homelab.
+- **Host firewall and Tailscale** (`ansible/playbooks/network.yml`, `docs/TAILSCALE.md`). Every VM now drops inbound
+  traffic unless it is on the list: cluster ports (6443, 10250, 8472) between the three VMs only, node_exporter from
+  master01 only, SSH, web traffic and the dashboard from the home network, everything from the tailnet and from the
+  node's own pods. **Purpose:** the home network has no VLANs, so anything on it (a TV, a guest) could reach the
+  Kubernetes API and the kubelets. Tailscale (pinned static release, checksum verified) gives private access from
+  anywhere with no router port open. **Behavior:** nftables, in its own table, INPUT hook only, so k3s, Flannel and
+  Tailscale keep their rules and Traefik's 80/443 are unchanged; the rules are validated with `nft -c` before they
+  replace `/etc/nftables.conf`; `tailscaled` is installed and started but not joined (the login is yours, one command
+  per VM). **Constraints:** SSH stays open to the home network until `firewall_ssh_from_lan` is set to `false`;
+  Traefik is still reachable from the whole home network, and there are no NetworkPolicies yet (both are follow-ups).
+  Apply one VM at a time, workers first, with a console open.
+  `docs/AddNodeManual.md` now runs `network.yml` before `k3s.yml`, because the rules list the inventory's VMs only.
 - `docs/AddNodeManual.md`: how a user adds an **extra worker by hand** (local inventory edit, trusting its SSH host
   key, key copy, installing Python, `base.yml` + `k3s.yml`, optional monitoring), what the pipeline will and won't do
   for it, why existing apps don't move to it, and troubleshooting. Documentation only: the repository stays
