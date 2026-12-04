@@ -22,6 +22,22 @@ it to "Fixed Issues" with its problem, root cause, fix and regression risk.
 
 ## Fixed Issues
 
+#### ArgoCD landed in the `default` namespace (2026-12-04)
+- **Problem:** the first pipeline run of `argocd.yml` ended with "deployments.apps argocd-redis not found" in
+  namespace `argocd`, although "Apply ArgoCD" said ok. All ArgoCD Deployments, the StatefulSet, Services, ConfigMaps,
+  ServiceAccounts, Roles and NetworkPolicies had been created in the cluster's `default` namespace.
+- **Root cause:** upstream's `install.yaml` has no `metadata.namespace` on namespaced objects and expects
+  `kubectl -n argocd apply`. The vendored `argocd.yaml` added the Namespace but not the namespaces, and the playbook
+  did not pass `-n`. The apply reported success (it created everything, in the wrong place) and `changed_when: false`
+  hid its output. Trivy's earlier "in default namespace" messages were the hint. Local checks only parsed the YAML.
+- **Fix:** `namespace: argocd` on every namespaced object in `argocd.yaml`; `scripts/lib/check-argocd-namespaces.py`
+  (run by `scripts/lint.sh`) fails if one is missing. Objects already created in `default` are removed by hand:
+  `kubectl -n default delete all,cm,secret,sa,role,rolebinding,networkpolicy -l app.kubernetes.io/part-of=argocd`, then
+  `kubectl -n default delete secret argocd-redis` if it exists. Cluster-scoped objects (CRDs, ClusterRoles) were
+  already correct and stay.
+- **Regression risk:** a future upgrade that re-vendors upstream's file must keep the namespaces (the check catches
+  it). The cleanup command selects on the `app.kubernetes.io/part-of=argocd` label: read what it lists first.
+
 #### Monitoring went down when one worker was shut down (2026-12-04)
 
 - **Problem:** after k8s01 was shut down, the dashboard showed "No cluster data: showing the last readings". Node

@@ -22,6 +22,9 @@ cd ..
 command -v shellcheck >/dev/null || { echo "shellcheck not installed" >&2; exit 1; }
 shellcheck scripts/*.sh scripts/lib/*.sh
 
+echo "== ArgoCD manifest namespaces =="
+python3 -I scripts/lib/check-argocd-namespaces.py ansible/files/k8s/argocd.yaml
+
 echo "== dashboard tests =="
 python3 -B -m unittest discover -s dashboard/tests -v
 
