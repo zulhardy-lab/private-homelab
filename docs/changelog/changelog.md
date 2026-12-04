@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- `network.yml --check` no longer fails on a VM that has no Tailscale yet: the unpack, the service starts and the
+  handlers are skipped in check mode (`bugfixes.md`). A real run is unchanged.
+
+### Fixed
+
 - The host firewall now always allows `k8s03` (192.168.0.113), the worker added by hand, on the cluster ports (6443,
   10250, 8472) and node-to-node SSH, through the new `firewall_extra_node_ips` in `group_vars/all.yml`. **Problem:**
   the allowed-node list came only from the inventory in use, and the pipeline's `automation.ini` does not list `k8s03`,
