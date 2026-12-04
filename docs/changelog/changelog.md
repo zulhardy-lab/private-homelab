@@ -30,6 +30,19 @@
 
 ### Added
 
+- ArgoCD v3.6.4 in the cluster (`ansible/playbooks/argocd.yml`, `ansible/files/k8s/argocd.yaml`,
+  `ansible/files/k8s/argocd-platform.yaml`, `docs/ARGOCD.md`), phase 1 of learning GitOps. **Purpose:** see in a UI
+  whether the cluster matches Git, and learn Applications, ApplicationSets and drift detection before any
+  automation. **Behavior:** installed into namespace `argocd` by the pipeline (after the `platform` approval); an
+  ApplicationSet creates two Applications, `kube-state-metrics` and `descheduler`, that track `main` with **manual
+  sync only**; the UI is at `http://argocd.192.168.0.111.nip.io`. Ansible still applies both files, so nothing that
+  runs changes unless someone presses Sync. **Constraints:** OpenBao, `app-platform.yaml` and the RBAC bootstrap files
+  are not managed by ArgoCD; no auto-sync, self-heal, app-of-apps or app deployments yet; the `platform` project limits
+  Applications to this repo and `kube-system`; Applications have no deletion finalizer, so removing ArgoCD leaves the
+  workloads in place; server and repo-server run 2 replicas, the controller and Redis 1; Dex and notifications are
+  left out; images pinned by digest; Trivy findings on the vendored manifest are accepted per ID in
+  `.trivyignore.yaml`. When auto-sync is added, a merge to `main` will no longer wait for the `platform` approval for
+  those files (see `docs/ARGOCD.md`, "Open decisions"). Not yet verified on the homelab.
 - `docs/AddNodeManual.md`: how a user adds an **extra worker by hand** (local inventory edit, trusting its SSH host
   key, key copy, installing Python, `base.yml` + `k3s.yml`, optional monitoring), what the pipeline will and won't do
   for it, why existing apps don't move to it, and troubleshooting. Documentation only: the repository stays

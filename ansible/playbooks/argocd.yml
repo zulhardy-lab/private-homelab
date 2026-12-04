@@ -1,0 +1,73 @@
+# ArgoCD (GitOps controller) in the cluster, namespace "argocd". Docs: docs/ARGOCD.md.
+# Phase 1: ArgoCD only OBSERVES kube-state-metrics and descheduler, with manual sync. Ansible stays the writer of both
+# files (k3s.yml, monitoring.yml), so nothing running changes because of this playbook.
+#   - files/k8s/argocd.yaml          pinned upstream install (version, checksum and edits: header of that file)
+#   - files/k8s/argocd-platform.yaml the AppProject and the ApplicationSet that creates the two Applications
+# Applied with --server-side: the ApplicationSet CRD is too large for client-side apply (annotation size limit).
+# Server-side apply reports every object as applied whether it changed or not, so these tasks never report
+# "changed"; they are safe to repeat.
+- name: Install ArgoCD
+  hosts: k3s_server
+  become: true
+  vars:
+    argocd_field_manager: homelab-ansible
+  tasks:
+    - name: Create the homelab manifest directory
+      ansible.builtin.file:
+        path: /etc/homelab
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Copy the ArgoCD manifests
+      ansible.builtin.copy:
+        src: "{{ playbook_dir | dirname }}/files/k8s/{{ item }}"
+        dest: "/etc/homelab/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - argocd.yaml
+        - argocd-platform.yaml
+
+    - name: Apply ArgoCD
+      ansible.builtin.command: >-
+        k3s kubectl apply --server-side --force-conflicts --field-manager={{ argocd_field_manager }}
+        -f /etc/homelab/argocd.yaml
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Wait until ArgoCD's custom resource definitions are ready
+      ansible.builtin.command: >-
+        k3s kubectl wait --for=condition=Established --timeout=120s
+        crd/applications.argoproj.io crd/applicationsets.argoproj.io crd/appprojects.argoproj.io
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Wait for ArgoCD to be ready
+      ansible.builtin.command: "k3s kubectl -n argocd rollout status {{ item }} --timeout=300s"
+      changed_when: false
+      when: not ansible_check_mode
+      loop:
+        - deployment/argocd-redis
+        - deployment/argocd-repo-server
+        - deployment/argocd-server
+        - deployment/argocd-applicationset-controller
+        - statefulset/argocd-application-controller
+
+    - name: Apply the platform project and ApplicationSet
+      ansible.builtin.command: >-
+        k3s kubectl apply --server-side --force-conflicts --field-manager={{ argocd_field_manager }}
+        -f /etc/homelab/argocd-platform.yaml
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Wait until the ApplicationSet has created both Applications
+      ansible.builtin.command: k3s kubectl -n argocd get application kube-state-metrics descheduler
+      register: argocd_apps
+      until: argocd_apps.rc == 0
+      retries: 12
+      delay: 5
+      changed_when: false
+      when: not ansible_check_mode

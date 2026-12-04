@@ -8,3 +8,26 @@ misconfigurations:
       ClusterRole homelab-app-deployer may create/update/patch Services and Ingresses: every app needs its own.
       It is only bound per namespace (RoleBinding in <app>-uat / <app>-prd), and it has no Endpoints,
       EndpointSlices or NetworkPolicies and no deletes. No other role in this file touches those resources.
+  - id: KSV-0041
+    paths:
+      - "ansible/files/k8s/argocd.yaml"
+    statement: >-
+      ClusterRole argocd-applicationset-controller may get, list and watch Secrets and ConfigMaps cluster-wide. That is
+      upstream ArgoCD's design (it reads repository and cluster credentials wherever they are declared). Only the
+      ApplicationSet controller has it, it cannot write them, and nothing is exposed outside the home network.
+  - id: KSV-0044
+    paths:
+      - "ansible/files/k8s/argocd.yaml"
+    statement: >-
+      ArgoCD's application controller ClusterRole is "*" on "*" (same lines as KSV-0046): it must be able to apply
+      whatever an Application contains. Upstream design. What Applications may create is limited by the "platform"
+      AppProject (this repo only, kube-system only, ClusterRole and ClusterRoleBinding as the only cluster-wide
+      kinds); the merge gate to main stays the same as for the cluster-admin pipeline account (homelab-platform).
+  - id: KSV-0046
+    paths:
+      - "ansible/files/k8s/argocd.yaml"
+    statement: >-
+      Same rule as KSV-0044, for the application controller and for the argocd-server ClusterRole (the UI acts on
+      behalf of a logged-in user for resources of Applications; its delete/patch rule is also "*" on "*"). Upstream
+      design, limited as described under KSV-0044. Phase 1 has manual sync only, so ArgoCD applies nothing unless a
+      logged-in admin presses Sync.

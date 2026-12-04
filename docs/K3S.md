@@ -48,6 +48,8 @@ after it.
 - **Included with k3s:** Traefik (lets web traffic in), Klipper-lb (gives Services an address), metrics-server
   (measures CPU, needed for autoscaling), CoreDNS (lets pods find each other by name), Flannel (the network between
   nodes) and local-path storage. k3s runs containers with its own containerd: Docker isn't needed.
+- **Added by this repo:** ArgoCD (namespace `argocd`), which only watches `kube-state-metrics` and the descheduler for now:
+  see [ARGOCD.md](ARGOCD.md).
 
 ## How UAT and PRD are kept apart
 
