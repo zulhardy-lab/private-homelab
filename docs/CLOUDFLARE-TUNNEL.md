@@ -17,8 +17,9 @@ The example app is `dreadnought` (production copy, namespace `dreadnought-prd`, 
 - [Step 1: create the tunnel (browser)](#step-1-create-the-tunnel-browser)
 - [Step 2: install the connector (master01)](#step-2-install-the-connector-master01)
 - [Step 3: store the tunnel token (master01)](#step-3-store-the-tunnel-token-master01)
-- [Step 4: limit who can open it (browser)](#step-4-limit-who-can-open-it-browser)
-- [Step 5: test it](#step-5-test-it)
+- [Step 4: add the public hostname (browser)](#step-4-add-the-public-hostname-browser)
+- [Step 5: limit who can open it (browser)](#step-5-limit-who-can-open-it-browser)
+- [Step 6: test it](#step-6-test-it)
 - [Publishing another app](#publishing-another-app)
 - [Rotating or removing the tunnel](#rotating-or-removing-the-tunnel)
 - [What this does not do](#what-this-does-not-do)
@@ -43,9 +44,11 @@ things (SSH, the API, the dashboard, ArgoCD) off the tunnel.
 
 In the Cloudflare dashboard, **Zero Trust**, **Networks**, **Tunnels**, **Create a tunnel**, type **Cloudflared**:
 
-1. Name it `homelab`. Copy the **token** shown. It is a secret: do not paste it into chat, a file or the repo.
-2. Add a **public hostname**: subdomain `dreadnought`, your domain, type `HTTP`, URL
-   `dreadnought.dreadnought-prd.svc.cluster.local:80`. Cloudflare creates the DNS record for you.
+1. Name it `homelab`. The page shows install commands for Windows, macOS, Debian and Docker: **ignore them, do not
+   install anything on your PC**. The connector runs in the cluster (steps 2 and 3).
+2. The **token** is the long text starting with `eyJ` at the end of the command (after `install ` or `--token `). It is
+   a secret: do not paste it into chat, a file or the repo. Keep this page open: the **Next** button stays locked
+   ("Waiting for tunnel to connect") until the connector runs, so continue with step 2, then come back.
 
 ## Step 2: install the connector (master01)
 
@@ -61,11 +64,16 @@ This creates the `cloudflared` namespace and two pods. They wait until the token
 
 ## Step 3: store the tunnel token (master01)
 
-Run on master01. You type the token, hidden; it never appears in a file or in the process list:
+On the Cloudflare page, click the **copy** button next to the command. Run on master01. Paste the copied command at the
+hidden prompt (nothing is shown while you paste); the last word of it is the token and the rest is dropped. It prints the
+length of what it kept (a token is over 100 characters; a small number means the paste was wrong, see below). The token
+never appears in a file or in the process list:
 
 ```bash
-read -rsp "Tunnel token: " T; echo; kubectl -n cloudflared create secret generic tunnel-token --from-literal=token="$T"; unset T
+read -rsp "Paste the copied command: " T; echo; T="${T##* }"; echo "token length: ${#T}"; kubectl -n cloudflared create secret generic tunnel-token --from-literal=token="$T"; unset T
 ```
+
+If the length is small, delete the Secret (`kubectl -n cloudflared delete secret tunnel-token`) and run it again.
 
 Run on master01. Both pods should show `1/1 Running` within a minute, on two different workers:
 
@@ -73,22 +81,31 @@ Run on master01. Both pods should show `1/1 Running` within a minute, on two dif
 kubectl -n cloudflared get pods -o wide
 ```
 
-In the Cloudflare dashboard the tunnel should show **Healthy**.
+Back on the Cloudflare page, **Connection Status** changes to connected and **Next** unlocks.
 
-## Step 4: limit who can open it (browser)
+## Step 4: add the public hostname (browser)
+
+Cloudflare no longer asks for the hostname during setup: the tunnel's page (**Zero Trust**, **Networks**, **Tunnels**,
+the tunnel) opens on **Overview**. Click **Add route** (or the **Routes** tab), then choose **Published application**
+("publish local applications to the Internet via public hostname"). Not **Private hostname**, **Private CIDR** or
+**Workers VPC**, which are for private access. Enter subdomain `dreadnought`, your domain, service type `HTTP`, URL
+`dreadnought.dreadnought-prd.svc.cluster.local:80`, and save. Cloudflare creates the DNS record for you. The hostname
+works for everyone right away, so do step 5 straight after. **Overview** should show 2 active replicas and **Healthy**.
+
+## Step 5: limit who can open it (browser)
 
 Do this **before** telling anyone the address. In **Zero Trust**, **Access**, **Applications**, **Add an application**,
 **Self-hosted**: the hostname from step 1, and an **Allow** policy for the email addresses you choose (visitors get a
 one-time code by email). Later, to open it to everyone, change the policy to **Bypass** for everyone.
 
-## Step 5: test it
+## Step 6: test it
 
 From a phone on **mobile data** (not your home Wi-Fi), open `https://dreadnought.<your-domain>`. You should get the
 Access email prompt, then the game. On the home network `http://dreadnought.192.168.0.112.nip.io` keeps working.
 
 ## Publishing another app
 
-1. In the dashboard, add another public hostname on the same tunnel, pointing at that app's Service.
+1. In the dashboard, add another **Published application** route on the same tunnel, pointing at that app's Service.
 2. In `ansible/files/k8s/cloudflared.yaml`, add a rule to the `cloudflared-egress` NetworkPolicy for that app's
    namespace and pod label, and port (the container port, not the Service port). Without it the connector cannot reach it.
 3. Re-run step 2, and add an Access policy for the new hostname.
@@ -97,7 +114,7 @@ Access email prompt, then the game. On the home network `http://dreadnought.192.
 
 - **Rotate the token** (if it may have leaked): in the dashboard, the tunnel's **Refresh token**, then delete and
   re-create the Secret as in step 3 and run `kubectl -n cloudflared rollout restart deployment cloudflared` on master01.
-- **Take the app offline**: delete its public hostname in the dashboard (instant), or on master01
+- **Take the app offline**: delete its route in the dashboard (instant), or on master01
   `kubectl -n cloudflared scale deployment cloudflared --replicas=0`.
 - **Remove everything**: delete the tunnel in the dashboard, then on master01 `kubectl delete namespace cloudflared`.
 
@@ -108,4 +125,6 @@ Access email prompt, then the game. On the home network `http://dreadnought.192.
 - Cloudflare terminates HTTPS, so it sees the traffic between visitors and the app. That is normal for tunnels.
 - The `cloudflared-egress` NetworkPolicy is only enforced if the cluster's network policy controller is on (it is in
   k3s by default). It limits where the connector can connect; it does not filter visitors.
-- Not yet verified on the homelab.
+- Verified on the homelab on 2026-12-04 with `dreadnought` (PRD): the tunnel showed Healthy with 2 replicas on two workers
+  and the game loaded through Cloudflare. That the NetworkPolicy blocks other destinations was not tested (the image has no
+  shell to test from).
