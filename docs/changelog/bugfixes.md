@@ -30,6 +30,9 @@ it to "Fixed Issues" with its problem, root cause, fix and regression risk.
   earlier tasks (the package, the unit file).
 - **Fix:** `when: not ansible_check_mode` on the unpack, the two service starts and both handlers, as the other
   playbooks do. A real run is unchanged.
+- **Second miss, same day:** the dry run then failed at "Link the tailscale and tailscaled commands" (`src file does
+  not exist`, the unpack having been skipped). Guarded the same way; the rest of the playbook was re-read for other
+  steps that depend on an earlier one, and none is left.
 - **Regression risk:** none for real runs; a dry run no longer shows those steps (it still shows the downloads, the
   rules file diff and the unit file).
 
