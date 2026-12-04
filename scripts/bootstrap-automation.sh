@@ -29,8 +29,8 @@ cd "$(dirname "$0")/.."
 
 # Repo IDs from the GitHub API (gh api repos/OWNER/REPO --jq .id). They never change, even if a repo is renamed or
 # transferred, and a new repo with the same name gets a different ID. Checked on 2026-12-03.
-REPO="zulhardy-lab/homelab-V2"
-REPO_ID="1482059163"
+REPO="zulhardy-lab/private-homelab"
+REPO_ID="1482840963"
 PROJECTS_REPO="zulhardy-lab/devops-projects"
 PROJECTS_REPO_ID="1473714389"
 WF_PREFIX="${REPO}/.github/workflows"
