@@ -38,7 +38,7 @@ and the onboarding mechanism that other repos (`devops-projects`,
   `scripts/bootstrap-automation.sh`; there are no Ansible roles, only
   playbooks in `ansible/playbooks/`): `platform` (accepts only
   `homelab.yml`) and `projects-check` / `projects-onboard` /
-  `projects-dev` / `projects-prd` (accept only `devops-projects`'
+  `projects-uat` / `projects-prd` (accept only `devops-projects`'
   `apps.yml`).
 - There is no app allowlist. `devops-projects` onboards every app under
   its `apps/` itself, as the `app-onboarder` account, by running this
