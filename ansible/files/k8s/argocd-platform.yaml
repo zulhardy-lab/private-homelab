@@ -1,0 +1,61 @@
+# What ArgoCD watches in this phase (docs/ARGOCD.md): the two platform manifests it OBSERVES, with MANUAL sync.
+# Applied by ansible/playbooks/argocd.yml after ArgoCD is up.
+#
+# The repository is PRIVATE, so ArgoCD reads it over SSH with a read-only deploy key. The key is a Secret created by
+# hand in the cluster (docs/ARGOCD.md, "Repository access"), never stored in Git. Until it exists the Applications
+# show a comparison error ("authentication required") instead of Synced; nothing running is affected.
+#
+# Ansible still applies these two files (k3s.yml, monitoring.yml), so nothing here changes what runs. The
+# Applications only show whether the cluster matches Git; they change the cluster only when someone presses Sync.
+#   - No "automated" sync policy: no auto-sync, self-heal or prune yet (a later, separate change).
+#   - No resources-finalizer on the Applications: deleting an Application, or this ApplicationSet, never deletes the
+#     workloads it watches (preserveResourcesOnDeletion repeats that for the ApplicationSet).
+#   - OpenBao, app-platform.yaml, app-deployer-rbac.yaml.tmpl and openbao-broker.yaml are NOT managed by ArgoCD.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+spec:
+  description: Platform manifests of private-homelab that run in kube-system
+  sourceRepos:
+    - git@github.com:zulhardy-lab/private-homelab.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: kube-system
+  # The only cluster-wide kinds the two files contain.
+  clusterResourceWhitelist:
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRole
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRoleBinding
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: platform-manifests
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  generators:
+    - list:
+        elements:
+          - name: kube-state-metrics
+          - name: descheduler
+  template:
+    metadata:
+      name: "{{.name}}"
+    spec:
+      project: platform
+      source:
+        repoURL: git@github.com:zulhardy-lab/private-homelab.git
+        targetRevision: main
+        path: ansible/files/k8s
+        directory:
+          include: "{{.name}}.yaml"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: kube-system

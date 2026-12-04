@@ -192,6 +192,7 @@ The full details (who may do what, the one-time setup, troubleshooting) are in [
 | **Pipeline access to the VMs** | OpenSSH certificates + the `automation` user | All VMs | The pipeline logs in as `automation` only with a 10-minute certificate from OpenBao. No keys or passwords stored ([`automation-access.yml`](ansible/playbooks/automation-access.yml)) |
 | **Secret and supply-chain safety** | GitHub secret scanning + push protection; pinning | Cloud + repo | Blocks pushes that contain secrets. The runner, k3s, Trivy and OpenBao are checked by SHA-256, base images by digest, Actions by commit SHA |
 | **Monitoring** | `kubectl top` (metrics-server); Prometheus 3.16.0, node_exporter 1.13.1, kube-state-metrics 2.20.0 | Cluster; VMs | Live figures per node and pod, and 15 days of CPU, memory and disk history per VM ([MONITORING.md](docs/MONITORING.md)). No alerts yet |
+| **GitOps (observe only)** | ArgoCD 3.6.4 | Cluster, namespace `argocd` | Shows whether `kube-state-metrics` and `descheduler` in the cluster match Git. Manual sync only: it changes nothing by itself, and Ansible and the pipeline still deploy everything ([ARGOCD.md](docs/ARGOCD.md)) |
 | **Dashboard** | This repo's [`dashboard/`](dashboard/README.md) (Python standard library) | master01, `192.168.0.110:8080` | One page with the VMs, pods, apps, pipeline runs and a network diagram. No login |
 
 **Docker isn't installed on the VMs.** Images are built and tested on GitHub's runners, and k3s has its own
