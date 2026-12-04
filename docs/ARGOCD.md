@@ -80,7 +80,10 @@ ssh-keygen -t ed25519 -N '' -C argocd-private-homelab -f ./argocd-deploy-key
 2. Create the Secret ArgoCD reads repositories from:
 
    ```bash
-   kubectl -n argocd create secret generic private-homelab-repo      --from-literal=type=git      --from-literal=url=git@github.com:zulhardy-lab/private-homelab.git      --from-file=sshPrivateKey=./argocd-deploy-key
+   kubectl -n argocd create secret generic private-homelab-repo \
+     --from-literal=type=git \
+     --from-literal=url=git@github.com:zulhardy-lab/private-homelab.git \
+     --from-file=sshPrivateKey=./argocd-deploy-key
    kubectl -n argocd label secret private-homelab-repo argocd.argoproj.io/secret-type=repository
    ```
 
