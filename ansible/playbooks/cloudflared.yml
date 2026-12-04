@@ -1,0 +1,47 @@
+---
+# Installs cloudflared (the Cloudflare Tunnel connector) in the cluster: ansible/files/k8s/cloudflared.yaml.
+# NOT part of the pipeline (scripts/ci-homelab.sh): run it by hand from ~/private-homelab/ansible on master01,
+#   ansible-playbook -i inventory/hosts.ini playbooks/cloudflared.yml -K
+# The tunnel token is not in the repo; create it as a Secret after this runs (docs/CLOUDFLARE-TUNNEL.md, step 3).
+
+- name: Install cloudflared
+  hosts: k3s_server
+  become: true
+  tasks:
+    - name: Create the homelab manifest directory
+      ansible.builtin.file:
+        path: /etc/homelab
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Copy the cloudflared manifest
+      ansible.builtin.copy:
+        src: "{{ playbook_dir | dirname }}/files/k8s/cloudflared.yaml"
+        dest: /etc/homelab/cloudflared.yaml
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Apply cloudflared
+      ansible.builtin.command: k3s kubectl apply -f /etc/homelab/cloudflared.yaml
+      register: cloudflared_apply
+      changed_when: "cloudflared_apply.stdout is search(' (created|configured)')"
+      when: not ansible_check_mode
+
+    - name: Check whether the tunnel token Secret exists
+      ansible.builtin.command: k3s kubectl -n cloudflared get secret tunnel-token -o name
+      register: cloudflared_secret
+      changed_when: false
+      failed_when: false
+      when: not ansible_check_mode
+
+    - name: Remind you to create the tunnel token Secret
+      ansible.builtin.debug:
+        msg: >-
+          The Secret tunnel-token does not exist yet, so the cloudflared pods are waiting. Create it as described in
+          docs/CLOUDFLARE-TUNNEL.md (step 3); the pods start by themselves afterwards.
+      when:
+        - not ansible_check_mode
+        - cloudflared_secret.rc != 0

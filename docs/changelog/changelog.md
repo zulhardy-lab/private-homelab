@@ -48,6 +48,14 @@
 
 ### Added
 
+- **Cloudflare Tunnel connector** (`ansible/files/k8s/cloudflared.yaml`, `ansible/playbooks/cloudflared.yml`,
+  `docs/CLOUDFLARE-TUNNEL.md`). **Purpose:** show an app (first: `dreadnought` PRD) to people outside the home with no
+  router port open. **Behavior:** namespace `cloudflared`, 2 replicas on different workers (v2026.12.0, image pinned by
+  digest, non-root, read-only filesystem, no Kubernetes token), a PodDisruptionBudget, and a NetworkPolicy limiting
+  the pods to DNS, the dreadnought pods and Cloudflare. The tunnel token is a Secret created by hand, never in the
+  repo; the public hostname and the Cloudflare Access policy are set in the Cloudflare dashboard. **Constraints:** the
+  playbook is run by hand and is not in the pipeline; ArgoCD does not manage it (its `platform` project is
+  `kube-system` only). Not yet applied or verified on the homelab.
 - ArgoCD v3.6.4 in the cluster (`ansible/playbooks/argocd.yml`, `ansible/files/k8s/argocd.yaml`,
   `ansible/files/k8s/argocd-platform.yaml`, `docs/ARGOCD.md`), phase 1 of learning GitOps. **Purpose:** see in a UI
   whether the cluster matches Git, and learn Applications, ApplicationSets and drift detection before any
