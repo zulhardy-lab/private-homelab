@@ -91,11 +91,14 @@ ansible k8s03 -m ping
 ## 5. Install k3s and join the cluster
 
 ```bash
-ansible-playbook playbooks/base.yml playbooks/k3s.yml -K
+ansible-playbook playbooks/base.yml playbooks/network.yml playbooks/k3s.yml -K
 ```
 
 `-K` asks for your sudo password. `base.yml` sets the hostname, `k3s.yml` installs k3s on the new VM and joins it using
-the join token from master01 (kept in memory, never written to a file).
+the join token from master01 (kept in memory, never written to a file). `network.yml` (the host firewall and Tailscale,
+[TAILSCALE.md](TAILSCALE.md)) must come **before** `k3s.yml`: the firewall only lets the VMs in the inventory reach
+6443, 10250 and 8472, so it has to learn about the new one first, on every VM. Skip it only if you have never applied
+`network.yml` to this cluster. Then join the new VM to the tailnet as in [TAILSCALE.md](TAILSCALE.md#join-the-tailnet).
 
 ✅ The `PLAY RECAP` shows `failed=0` and `unreachable=0` for every VM, and:
 

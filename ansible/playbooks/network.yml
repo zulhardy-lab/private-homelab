@@ -1,0 +1,125 @@
+---
+# Host firewall (nftables) and the Tailscale agent on every VM. Run after base.yml.
+#
+# Firewall: inbound is dropped unless allowed (template homelab-firewall.nft.j2). Cluster ports are open between the
+# three VMs only; SSH, web traffic and the dashboard come from the home network; everything on the tailnet is
+# let in and Tailscale's policy decides who may do what. Only the INPUT hook is filtered, in its own table, so
+# k3s, Flannel and Tailscale keep their own rules.
+#
+# Tailscale: installs and starts the agent (pinned release, checksum verified). It does NOT join the tailnet:
+# that needs a login or key that must never be in this repo. See docs/TAILSCALE.md for the one command per VM.
+#
+# Apply one VM at a time, workers first (docs/TAILSCALE.md, "Apply it"): --limit k8s02, then k8s01, then master01.
+
+- name: Host firewall and Tailscale
+  hosts: homelab
+  become: true
+  tasks:
+    - name: Check UFW status (two firewalls would fight)
+      ansible.builtin.command: ufw status
+      register: network_ufw
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Stop if UFW is active
+      ansible.builtin.assert:
+        that:
+          - "'Status: active' not in network_ufw.stdout"
+        fail_msg: "UFW is active on {{ inventory_hostname }}. This playbook uses nftables; turn UFW off first (ufw disable)."
+
+    - name: Stop if the CPU is not x86_64 (the pinned Tailscale tarball is amd64)
+      ansible.builtin.assert:
+        that:
+          - ansible_facts["architecture"] == "x86_64"
+        fail_msg: "{{ inventory_hostname }} is {{ ansible_facts['architecture'] }}; the pinned Tailscale tarball is amd64."
+
+    - name: Install nftables
+      ansible.builtin.apt:
+        name: nftables
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Write the firewall rules (checked with nft before they replace the old file)
+      ansible.builtin.template:
+        src: homelab-firewall.nft.j2
+        dest: /etc/nftables.conf
+        owner: root
+        group: root
+        mode: "0644"
+        backup: true
+        validate: nft -c -f %s
+      notify: Load firewall rules
+
+    - name: Enable the firewall at boot, and start it now
+      ansible.builtin.systemd_service:
+        name: nftables
+        enabled: true
+        state: started
+
+    # Tailscale
+    - name: Download Tailscale (checksum verified)
+      ansible.builtin.get_url:
+        url: "https://pkgs.tailscale.com/stable/tailscale_{{ tailscale_version }}_amd64.tgz"
+        dest: "/root/tailscale_{{ tailscale_version }}_amd64.tgz"
+        checksum: "sha256:{{ tailscale_sha256 }}"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Create the folder for this Tailscale version
+      ansible.builtin.file:
+        path: "/opt/tailscale/{{ tailscale_version }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Unpack Tailscale
+      ansible.builtin.unarchive:
+        src: "/root/tailscale_{{ tailscale_version }}_amd64.tgz"
+        dest: "/opt/tailscale/{{ tailscale_version }}"
+        remote_src: true
+        extra_opts: ["--strip-components=1"]
+        creates: "/opt/tailscale/{{ tailscale_version }}/tailscaled"
+        owner: root
+        group: root
+
+    - name: Link the tailscale and tailscaled commands to this version
+      ansible.builtin.file:
+        src: "/opt/tailscale/{{ tailscale_version }}/{{ item }}"
+        dest: "/usr/local/bin/{{ item }}"
+        state: link
+      loop:
+        - tailscale
+        - tailscaled
+      notify: Restart tailscaled
+
+    - name: Install the tailscaled systemd unit
+      ansible.builtin.template:
+        src: tailscaled.service.j2
+        dest: /etc/systemd/system/tailscaled.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart tailscaled
+
+    - name: Enable and start tailscaled (it is not on the tailnet until you run tailscale up)
+      ansible.builtin.systemd_service:
+        name: tailscaled
+        enabled: true
+        state: started
+        daemon_reload: true
+
+  handlers:
+    - name: Load firewall rules
+      ansible.builtin.systemd_service:
+        name: nftables
+        state: reloaded
+
+    - name: Restart tailscaled
+      ansible.builtin.systemd_service:
+        name: tailscaled
+        state: restarted
+        daemon_reload: true

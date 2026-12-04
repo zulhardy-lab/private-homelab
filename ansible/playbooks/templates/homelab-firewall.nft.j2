@@ -1,0 +1,53 @@
+# Managed by Ansible (homelab repo, network.yml). Host firewall for {{ inventory_hostname }}.
+# Only the INPUT hook is filtered (what the VM itself receives). Forwarded traffic (pods, Services, Traefik's
+# 80/443 on the workers) is left to kube-proxy, Flannel and later NetworkPolicies. This file does not flush the
+# whole ruleset, so it never removes the rules k3s and Tailscale add; it owns one table only.
+table inet homelab_fw
+delete table inet homelab_fw
+
+table inet homelab_fw {
+  set cluster_nodes {
+    type ipv4_addr
+    elements = { {{ groups['k3s_cluster'] | map('extract', hostvars, 'k3s_node_ip') | join(', ') }} }
+  }
+
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    ct state established,related accept
+    ct state invalid drop
+    iifname "lo" accept
+
+    # ping, and IPv6 neighbour discovery (IPv6 stops working without it)
+    meta l4proto { icmp, ipv6-icmp } accept
+
+    # Pods talking to their own node (Flannel's bridge and tunnel)
+    iifname { "cni0", "flannel.1" } accept
+
+    # The tailnet: who may reach what is decided by the Tailscale policy, not here
+    iifname "tailscale0" accept
+    # Lets Tailscale connect directly instead of through a relay
+    udp dport 41641 accept
+
+    # Cluster traffic, from the three VMs only
+    ip saddr @cluster_nodes tcp dport { 6443, 10250 } accept
+    ip saddr @cluster_nodes udp dport 8472 accept
+
+    # node_exporter: Prometheus on master01 reads it
+    ip saddr {{ k3s_server_ip }} tcp dport 9100 accept
+
+{% if firewall_ssh_from_lan %}
+    # SSH from the home network (set firewall_ssh_from_lan: false once SSH over Tailscale is tested)
+    ip saddr {{ homelab_lan_cidr }} tcp dport 22 accept
+{% else %}
+    # SSH: the tailnet only (above). The VMs reach each other's SSH for Ansible.
+    ip saddr @cluster_nodes tcp dport 22 accept
+{% endif %}
+
+    # Web traffic and the dashboard, from the home network
+    ip saddr {{ homelab_lan_cidr }} tcp dport { 80, 443 } accept
+{% if inventory_hostname in groups['k3s_server'] %}
+    ip saddr {{ homelab_lan_cidr }} tcp dport {{ dashboard_port }} accept
+{% endif %}
+  }
+}

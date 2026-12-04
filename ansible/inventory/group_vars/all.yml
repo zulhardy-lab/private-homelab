@@ -43,5 +43,15 @@ kube_state_metrics_address: "10.43.0.200:8080"
 node_exporter_version: "1.13.1"
 node_exporter_sha256: "5c00c5234f1ee45900b25539a5a0ab82146a098c15c16a4ec3bc855b597a6477"
 
+# Host firewall and Tailscale (ansible/playbooks/network.yml, docs/TAILSCALE.md).
+homelab_lan_cidr: "192.168.0.0/24" # the home network; may reach SSH, the dashboard and web traffic
+# Step 1 keeps SSH open to the whole home network so a mistake cannot lock you out. After Tailscale works on every
+# VM and you have tested SSH over it, set this to false so SSH is reachable from the tailnet only.
+firewall_ssh_from_lan: true
+# Tailscale static binaries from pkgs.tailscale.com, pinned + checksum (the .sha256 file Tailscale publishes next to
+# the tarball, read on 2026-12-04).
+tailscale_version: "1.106.4"
+tailscale_sha256: "b2ed0c7b6109669d690ceef57e9112a0fc24f45c5cafacdc2ae999a91d1050f1"
+
 # Homelab dashboard (ansible/playbooks/dashboard.yml, dashboard/README.md): port on master01's LAN address.
 dashboard_port: 8080
