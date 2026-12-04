@@ -24,8 +24,8 @@ approval. Design: [`docs/superpowers/specs/2026-12-04-argocd-design.md`](superpo
 |---|---|
 | Version | ArgoCD **v3.6.4**, from the upstream `manifests/install.yaml` at that tag |
 | Source and check | Downloaded 2026-12-04; SHA-256 `e26d1a14dac27b38af2929a6936954da00f00d4b9721acae37d2fd1c59b2f88d`. Images are pinned by digest |
-| Where | Namespace `argocd`, on k8s01 and k8s02 (master01 runs no app pods) |
-| Pods | `argocd-server` ×2 and `argocd-repo-server` ×2 (spread over the two workers), `argocd-application-controller` ×1, `argocd-applicationset-controller` ×1, `argocd-redis` ×1 |
+| Where | Namespace `argocd`, on the worker nodes (k8s01, k8s02 and, in this repo's cluster, k8s03; master01 runs no app pods) |
+| Pods | `argocd-server` ×2 and `argocd-repo-server` ×2 (spread over the workers), `argocd-application-controller` ×1, `argocd-applicationset-controller` ×1, `argocd-redis` ×1 |
 | Left out | Dex (single sign-on) and the notifications controller. Nothing here uses them and they cost memory |
 | Memory | Limits: server 256 Mi, repo-server 512 Mi, controller 512 Mi, ApplicationSet controller 256 Mi, Redis 128 Mi (requests are much lower). No CPU limits |
 | Edits to upstream | Listed at the top of [`argocd.yaml`](../ansible/files/k8s/argocd.yaml). Nothing else was changed |
@@ -101,7 +101,8 @@ the Secret is no longer needed.
 ## Open the UI
 
 Address: **http://argocd.192.168.0.111.nip.io** (Traefik, plain HTTP, home network only; [nip.io](https://nip.io)
-turns the name into 192.168.0.111). Log in as `admin`. The first password is generated in the cluster and is not in
+turns the name into 192.168.0.111; Traefik answers on every worker, so `argocd.192.168.0.112.nip.io` or
+`argocd.192.168.0.113.nip.io` also work if k8s01 is down). Log in as `admin`. The first password is generated in the cluster and is not in
 Git:
 
 ```bash
