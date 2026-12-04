@@ -1,6 +1,12 @@
 # ArgoCD, phase 1: observe platform manifests (design)
 
-Date: 2026-12-04. Status: awaiting approval. Repo: `homelab-V2`.
+Date: 2026-12-04. Status: approved. Repo: `homelab-V2`, moved to `private-homelab`.
+
+> **Amendment (same day, owner's decision):** the work moved to the private repository
+> `zulhardy-lab/private-homelab`. Consequences: the Applications' source is `git@github.com:zulhardy-lab/private-homelab.git`,
+> read with a read-only deploy key held in a Secret created by hand (no secret in Git; the playbook does not create
+> it); this repo's pipeline and OpenBao roles still need re-bootstrapping for it. Everything else below is unchanged.
+> Where the text below says `homelab-V2` or "the repo is public", read `private-homelab` and the deploy key.
 
 ## Intent and why
 

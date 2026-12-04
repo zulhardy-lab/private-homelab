@@ -3,6 +3,8 @@
 # files (k3s.yml, monitoring.yml), so nothing running changes because of this playbook.
 #   - files/k8s/argocd.yaml          pinned upstream install (version, checksum and edits: header of that file)
 #   - files/k8s/argocd-platform.yaml the AppProject and the ApplicationSet that creates the two Applications
+# The repo is private: ArgoCD's read-only deploy key (a Secret) is created by hand, once, and is not part of this
+# playbook (docs/ARGOCD.md, "Repository access"). Without it the Applications exist but cannot read Git yet.
 # Applied with --server-side: the ApplicationSet CRD is too large for client-side apply (annotation size limit).
 # Server-side apply reports every object as applied whether it changed or not, so these tasks never report
 # "changed"; they are safe to repeat.
