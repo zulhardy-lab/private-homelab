@@ -54,6 +54,7 @@
   per VM). **Constraints:** SSH stays open to the home network until `firewall_ssh_from_lan` is set to `false`;
   Traefik is still reachable from the whole home network, and there are no NetworkPolicies yet (both are follow-ups).
   Apply one VM at a time, workers first, with a console open.
+  `docs/AddNodeManual.md` now runs `network.yml` before `k3s.yml`, because the rules list the inventory's VMs only.
 - `docs/AddNodeManual.md`: how a user adds an **extra worker by hand** (local inventory edit, trusting its SSH host
   key, key copy, installing Python, `base.yml` + `k3s.yml`, optional monitoring), what the pipeline will and won't do
   for it, why existing apps don't move to it, and troubleshooting. Documentation only: the repository stays
