@@ -11,7 +11,6 @@ approval. Design: [`docs/superpowers/specs/2026-12-04-argocd-design.md`](superpo
 
 - [What is installed](#what-is-installed)
 - [What it watches, and what it does not](#what-it-watches-and-what-it-does-not)
-- [Repository access (private repo)](#repository-access-private-repo)
 - [Open the UI](#open-the-ui)
 - [Words you'll see](#words-youll-see)
 - [Drift test](#drift-test)
@@ -40,7 +39,7 @@ are rescheduled (about a minute); the managed workloads keep running, because Ar
 
 [`argocd-platform.yaml`](../ansible/files/k8s/argocd-platform.yaml) creates:
 
-- the project **`platform`**: only this repo (`git@github.com:zulhardy-lab/private-homelab.git`) as a source, only the `kube-system` namespace as a destination, and only
+- the project **`platform`**: only this repo (`https://github.com/zulhardy-lab/private-homelab.git`) as a source, only the `kube-system` namespace as a destination, and only
   `ClusterRole` and `ClusterRoleBinding` as cluster-wide kinds;
 - the ApplicationSet **`platform-manifests`**, which creates one Application per element of its list:
 
@@ -62,41 +61,6 @@ would repair it. Application deployments (`devops-projects`) are not touched eit
 
 **Tracking.** ArgoCD marks what it manages with an annotation (`argocd.argoproj.io/tracking-id`), not with the
 default `app.kubernetes.io/instance` label, which the manifests may already use.
-
-## Repository access (private repo)
-
-`private-homelab` is private, so ArgoCD needs a credential to read it. It uses a **read-only deploy key** for this one
-repository (the least it needs: no other repo, no write access, no personal token). The key is a Kubernetes Secret
-created by hand, **never** committed to Git. The playbook does not create it.
-
-Do this once, on master01, after the pipeline has installed ArgoCD:
-
-```bash
-ssh-keygen -t ed25519 -N '' -C argocd-private-homelab -f ./argocd-deploy-key
-```
-
-1. On GitHub: `private-homelab` → Settings → Deploy keys → Add deploy key. Paste `argocd-deploy-key.pub`, leave
-   **Allow write access** unticked.
-2. Create the Secret ArgoCD reads repositories from:
-
-   ```bash
-   kubectl -n argocd create secret generic private-homelab-repo \
-     --from-literal=type=git \
-     --from-literal=url=git@github.com:zulhardy-lab/private-homelab.git \
-     --from-file=sshPrivateKey=./argocd-deploy-key
-   kubectl -n argocd label secret private-homelab-repo argocd.argoproj.io/secret-type=repository
-   ```
-
-3. Delete the key files: `shred -u ./argocd-deploy-key ./argocd-deploy-key.pub`.
-4. In the UI, Settings → Repositories should show the repository as **Successful**. Press **Refresh** on both
-   Applications.
-
-**Until then,** the Applications show a comparison error ("authentication required") instead of Synced. That is
-expected. Nothing running is affected, and Ansible keeps applying both files.
-
-GitHub's SSH host keys come with ArgoCD (`argocd-ssh-known-hosts-cm`), so no extra trust step is needed. To rotate
-the key, add a new deploy key, replace the Secret and remove the old key on GitHub. If the repo ever becomes public,
-the Secret is no longer needed.
 
 ## Open the UI
 
@@ -162,10 +126,11 @@ kubectl delete -f ansible/files/k8s/argocd.yaml
 - **Approval.** Today a merge to `main` that changes the platform waits for the `platform` approval. With auto-sync,
   ArgoCD would apply a merged change on its own, without that step. Decide how to keep an approval (manual sync for
   anything touching RBAC, or only auto-sync for low-risk manifests) before turning auto-sync on.
-- **This repo's pipeline.** The `homelab` workflow, OpenBao's GitHub-login roles and the org runner were set up for
-  `homelab-V2` (roles are bound to its repository ID). `private-homelab` cannot deploy until
-  `scripts/bootstrap-automation.sh` is re-run for it. Until then, ArgoCD's manual sync is the only thing here that
-  can act, and the playbook has to be run by hand from master01.
+- **This repo's pipeline.** OpenBao's GitHub-login roles were set up for `homelab-V2` (bound to its repository ID).
+  The scripts now name `private-homelab`, but `private-homelab` cannot deploy until `scripts/bootstrap-automation.sh` is
+  re-run for it on master01 (docs/BOOTSTRAP.md). Until then the playbook is run by hand from master01.
+- **Private again?** The repo is public, so ArgoCD needs no credential. If it becomes private, ArgoCD needs a read-only
+  deploy key for it, as a Secret created by hand (never in Git), and the source URLs change to SSH.
 - **Who writes.** When auto-sync is on for a file, remove its Ansible apply task so ArgoCD is the only writer.
 - **Apps.** Moving application deployments from `devops-projects` to GitOps is a separate project.
 - **Self-management.** ArgoCD managing its own install (app-of-apps) comes after the above.

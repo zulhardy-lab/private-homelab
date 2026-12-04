@@ -1,6 +1,6 @@
 # ArgoCD Phase 1 (observe platform manifests) Implementation Plan
 
-> **Amendment:** the repo is now the private `zulhardy-lab/private-homelab`; sources use `git@github.com:zulhardy-lab/private-homelab.git` with a read-only deploy key (see the design's amendment and `docs/ARGOCD.md`, "Repository access"). Constraints below that name `homelab-V2` or an HTTPS URL are superseded.
+> **Amendment:** the repo is now the public `zulhardy-lab/private-homelab`; sources use `https://github.com/zulhardy-lab/private-homelab.git` and need no credential (see the design's amendment). Constraints below that name `homelab-V2` are superseded.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
