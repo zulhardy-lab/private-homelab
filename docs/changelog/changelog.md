@@ -4,6 +4,15 @@
 
 ### Added
 
+- Floating IPs for web traffic: keepalived on k8s01–k8s03 (`keepalived.yml`, run by `homelab.yml` last) holds
+  `192.168.0.120` (UAT) and `192.168.0.121` (PRD) on a healthy worker. **Why:** apps were reached at a worker's own
+  IP (UAT k8s01, PRD k8s02), so shutting that worker down made the app unreachable although its pods and database
+  had moved. **Behavior:** unicast VRRP between the workers, a health check that Traefik answers on the worker,
+  failover in about 3 s for a worker that is off (6 s if only Traefik fails), nopreempt. The firewall template now lets VRRP (protocol 112) in from the cluster nodes
+  on the workers. **Constraints:** run `network.yml` by hand on the workers before approving the apply
+  (`keepalived.yml` stops otherwise); devops-projects' `envs.sh` switches to the new addresses after this is
+  applied and checked. Docs: `docs/FLOATING-IPS.md`.
+
 - `cnpg-rebuild`: a CronJob in `cnpg-system` (every minute) that rebuilds a CloudNativePG copy lost with its worker.
   **Why:** CloudNativePG waits for a lost worker to come back before it replaces that copy, so after a worker loss
   an app database ran on one copy until then. **Behavior:** when a copy's worker has been NotReady for 10 minutes

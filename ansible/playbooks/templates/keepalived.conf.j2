@@ -1,0 +1,40 @@
+# Managed by Ansible (homelab repo, keepalived.yml). Floating IPs for web traffic on {{ inventory_hostname }}.
+# Docs: docs/FLOATING-IPS.md. Each vrrp_instance keeps one address on exactly one healthy worker. The workers talk
+# by unicast VRRP (the firewall lets protocol 112 in from the cluster nodes only).
+global_defs {
+  router_id {{ inventory_hostname }}
+  enable_script_security
+  script_user root
+}
+
+# Healthy = Traefik answers HTTP on this worker. A worker whose k3s or Traefik is down gives its addresses away.
+vrrp_script traefik {
+  script "/etc/keepalived/check-traefik.sh"
+  interval 3
+  timeout 3
+  fall 2
+  rise 2
+}
+{% for vip in floating_ips %}
+
+vrrp_instance {{ vip.name }} {
+  state BACKUP
+  nopreempt
+  interface {{ ansible_default_ipv4.interface }}
+  virtual_router_id {{ vip.vrid }}
+  priority {{ 150 if inventory_hostname == vip.prefer else 100 - groups['k3s_agent'].index(inventory_hostname) }}
+  advert_int 1
+  unicast_src_ip {{ k3s_node_ip }}
+  unicast_peer {
+{% for peer in groups['k3s_agent'] if peer != inventory_hostname %}
+    {{ hostvars[peer].k3s_node_ip }}
+{% endfor %}
+  }
+  virtual_ipaddress {
+    {{ vip.address }}/{{ homelab_lan_cidr.split('/')[1] }} dev {{ ansible_default_ipv4.interface }}
+  }
+  track_script {
+    traefik
+  }
+}
+{% endfor %}
