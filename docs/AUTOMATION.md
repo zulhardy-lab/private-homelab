@@ -44,7 +44,7 @@ Two repositories share the homelab. Both use **one runner on master01**, registe
 
 | You merge a change to… | Pipeline | What happens |
 |---|---|---|
-| `ansible/**`, `dashboard/**`, `scripts/ci-homelab.sh`, `scripts/onboard-app.sh`, `scripts/lib/**`, or the workflow file itself | [`homelab.yml`](../.github/workflows/homelab.yml) | 1. Waits for the `platform` approval. 2. Runs `base.yml`, `k3s.yml`, `openbao.yml`, `automation-access.yml`, `monitoring.yml` and `dashboard.yml` on the VMs. 3. Applies [`app-platform.yaml`](../ansible/files/k8s/app-platform.yaml) and re-applies the onboarding template to every app already onboarded |
+| `ansible/**`, `dashboard/**`, `scripts/ci-homelab.sh`, `scripts/onboard-app.sh`, `scripts/lib/**`, or the workflow file itself | [`homelab.yml`](../.github/workflows/homelab.yml) | 1. Waits for the `platform` approval. 2. Runs `base.yml`, `k3s.yml`, `openbao.yml`, `automation-access.yml`, `monitoring.yml`, `argocd.yml`, `cnpg.yml` and `dashboard.yml` on the VMs. 3. Applies [`app-platform.yaml`](../ansible/files/k8s/app-platform.yaml) and re-applies the onboarding template to every app already onboarded |
 | Anything else here (docs, other scripts) | None after the merge | Only the PR checks ran |
 
 ✅ To watch it: 🌐 the repo's **Actions** tab → **homelab** → the newest run. A run that's **Waiting** needs your
@@ -212,7 +212,7 @@ side dry run of a forbidden namespace (`kube-guard-uat`) is not denied, and the 
 | Rule | Why |
 |---|---|
 | `<name>`: lowercase letters, digits and `-`; up to 40 characters; not `default`, `openbao` or `kube-*` | It becomes the namespaces `<name>-uat` and `<name>-prd` (`onboard-app.sh` checks it) |
-| Only these object types: Deployment, StatefulSet, Service, ConfigMap, PersistentVolumeClaim, Ingress, HorizontalPodAutoscaler, Job, and Secret (create only) | That's what the `deployer` accounts may create. A Secret can be created once but never read back, changed or deleted by the pipeline (`secrets:no` in the self-tests below means it can't read them). Need more? Change `homelab-app-deployer` in `app-platform.yaml` in a PR here |
+| Only these object types: Deployment, StatefulSet, Service, ConfigMap, PersistentVolumeClaim, Ingress, HorizontalPodAutoscaler, Job, Secret (create only), and CloudNativePG Cluster (limited by the policy `homelab-app-postgres`, [POSTGRES.md](POSTGRES.md)) | That's what the `deployer` accounts may create. A Secret can be created once but never read back, changed or deleted by the pipeline (`secrets:no` in the self-tests below means it can't read them). Need more? Change `homelab-app-deployer` in `app-platform.yaml` in a PR here |
 | Nothing gets deleted by the pipeline | The `deployer` can't delete anything. Removing objects or a whole app is a manual step, on purpose |
 | App pods can only **read**, and only if they ask | A pod that sets `serviceAccountName: app-reader` may read its own namespace's pods, autoscalers and pod CPU/memory (e.g. hpa-demo's dashboard). No Secrets, no changes, nothing outside the namespace. Other pods get the default account, which has no permissions |
 

@@ -4,6 +4,16 @@
 
 ### Added
 
+- CloudNativePG 1.30.2, the PostgreSQL operator, in namespace `cnpg-system` (`ansible/files/k8s/cnpg.yaml`, applied by
+  the new playbook `cnpg.yml`, which `homelab.yml` runs after `argocd.yml`). **Why:** devops-projects' `linux-quiz`
+  went down when the worker holding its single PostgreSQL pod was shut down; a `local-path` volume can't move, so
+  the database needs a standby on another worker that takes over by itself. **Behavior:** app deployers may create
+  and change `clusters.postgresql.cnpg.io` in their namespace (no delete); the new ValidatingAdmissionPolicy
+  `homelab-app-postgres` refuses superuser access, SQL run as the superuser, data copied in or out, pg_hba/pg_ident/
+  ldap/shared_preload_libraries and managed roles/Services. **Constraints:** no backups yet (`backup` and `plugins`
+  are refused until there is object storage). Upstream manifest unchanged except the operator image pinned by digest.
+  Docs: `docs/POSTGRES.md`.
+
 - The app `deployer` accounts (ClusterRole `homelab-app-deployer`) may **create** Secrets in their own namespace.
   **Why:** devops-projects' `linux-quiz` needs a database password that exists only in the cluster; its deploy script
   will generate it and create the Secret `linux-quiz-db` once. **Behavior:** create only: no get/list/watch, so the
