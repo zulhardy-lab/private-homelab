@@ -43,6 +43,10 @@
 
 ### Fixed
 
+- `docs/POSTGRES.md` no longer says the rebuilt database copy is the next number (`-3`): it can come back under the
+  lost copy's name (seen in UAT as `linux-quiz-pg-1` on k8s02). It now says a new copy comes up about 10 minutes
+  after the worker went down.
+
 - `cnpg-rebuild` never rebuilt a lost copy when its own job pod had been on the worker that went down: the pod
   stayed `Terminating`, its Job never finished, and `concurrencyPolicy: Forbid` held back every later run. The job
   now runs on master01 only (`files/k8s/cnpg-rebuild.yaml`); `docs/POSTGRES.md` says how to clear a stuck run.
