@@ -1,0 +1,135 @@
+# cnpg-rebuild: rebuilds a CloudNativePG standby that was lost with its worker, once the worker has been down for 10
+# minutes, so each app database is back to two copies in sync without anyone acting. Applied by
+# ansible/playbooks/cnpg.yml, after the operator. The script is cnpg-rebuild/rebuild.py (tests:
+# cnpg-rebuild/tests/), put into the ConfigMap cnpg-rebuild-script by that playbook. Docs: docs/POSTGRES.md,
+# "Rebuilding a lost copy".
+#
+# What it may do, and what keeps it to that:
+#   - ClusterRole homelab-cnpg-rebuild: read nodes and CloudNativePG Clusters; read and delete pods and PVCs.
+#   - ValidatingAdmissionPolicy homelab-cnpg-rebuild: its deletes are refused unless the object is in an app namespace
+#     (label homelab.zulhardy/app) and belongs to a CloudNativePG Cluster (label cnpg.io/cluster). So it can't delete
+#     anything in kube-system, openbao, cnpg-system or any app's other pods and volumes.
+#   - The script itself never touches the primary, waits for any failover to finish, and needs a free worker
+#     (rebuild.py's docstring).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cnpg-rebuild
+  namespace: cnpg-system
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: homelab-cnpg-rebuild
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters"]
+    verbs: ["get", "list"]
+  # Deletes are limited to CloudNativePG pods and PVCs in app namespaces by homelab-cnpg-rebuild below.
+  - apiGroups: [""]
+    resources: ["pods", "persistentvolumeclaims"]
+    verbs: ["get", "list", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: homelab-cnpg-rebuild
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-cnpg-rebuild
+subjects:
+  - kind: ServiceAccount
+    name: cnpg-rebuild
+    namespace: cnpg-system
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: homelab-cnpg-rebuild
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["DELETE"]
+        resources: ["pods", "persistentvolumeclaims"]
+  matchConditions:
+    - name: cnpg-rebuild-only
+      expression: "request.userInfo.username == 'system:serviceaccount:cnpg-system:cnpg-rebuild'"
+  validations:
+    - message: "cnpg-rebuild may only delete in app namespaces"
+      expression: "namespaceObject.metadata.?labels['homelab.zulhardy/app'].hasValue()"
+    - message: "cnpg-rebuild may only delete pods and PVCs of a CloudNativePG Cluster"
+      expression: "oldObject.metadata.?labels['cnpg.io/cluster'].hasValue()"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: homelab-cnpg-rebuild
+spec:
+  policyName: homelab-cnpg-rebuild
+  validationActions: ["Deny"]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cnpg-rebuild
+  namespace: cnpg-system
+spec:
+  schedule: "* * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 60
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 600
+      activeDeadlineSeconds: 120
+      backoffLimit: 0
+      template:
+        spec:
+          serviceAccountName: cnpg-rebuild
+          automountServiceAccountToken: true
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: rebuild
+              # python:3.15-slim-trixie, pinned by digest (multi-arch index), looked up 2026-12-05.
+              image: docker.io/library/python@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+              command: ["python3", "-I", "-B", "/script/rebuild.py"]
+              env:
+                # 10 minutes: a reboot or a short outage only needs the old copy to catch up; a full rebuild copies
+                # the whole database. rebuild.py refuses anything under 5 minutes.
+                - name: REBUILD_AFTER_SECONDS
+                  value: "600"
+              volumeMounts:
+                - name: script
+                  mountPath: /script
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  cpu: 200m
+                  memory: 96Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+          volumes:
+            - name: script
+              configMap:
+                name: cnpg-rebuild-script
