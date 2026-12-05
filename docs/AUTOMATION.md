@@ -212,7 +212,7 @@ side dry run of a forbidden namespace (`kube-guard-uat`) is not denied, and the 
 | Rule | Why |
 |---|---|
 | `<name>`: lowercase letters, digits and `-`; up to 40 characters; not `default`, `openbao` or `kube-*` | It becomes the namespaces `<name>-uat` and `<name>-prd` (`onboard-app.sh` checks it) |
-| Only these object types: Deployment, StatefulSet, Service, ConfigMap, PersistentVolumeClaim, Ingress, HorizontalPodAutoscaler, Job | That's what the `deployer` accounts may create. Need more, e.g. Secrets? Change `homelab-app-deployer` in `app-platform.yaml` in a PR here |
+| Only these object types: Deployment, StatefulSet, Service, ConfigMap, PersistentVolumeClaim, Ingress, HorizontalPodAutoscaler, Job, and Secret (create only) | That's what the `deployer` accounts may create. A Secret can be created once but never read back, changed or deleted by the pipeline (`secrets:no` in the self-tests below means it can't read them). Need more? Change `homelab-app-deployer` in `app-platform.yaml` in a PR here |
 | Nothing gets deleted by the pipeline | The `deployer` can't delete anything. Removing objects or a whole app is a manual step, on purpose |
 | App pods can only **read**, and only if they ask | A pod that sets `serviceAccountName: app-reader` may read its own namespace's pods, autoscalers and pod CPU/memory (e.g. hpa-demo's dashboard). No Secrets, no changes, nothing outside the namespace. Other pods get the default account, which has no permissions |
 

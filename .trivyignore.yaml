@@ -10,6 +10,14 @@ misconfigurations:
       EndpointSlices or NetworkPolicies and no deletes. No other role in this file touches those resources.
   - id: KSV-0041
     paths:
+      - "ansible/files/k8s/app-platform.yaml"
+    statement: >-
+      ClusterRole homelab-app-deployer may create Secrets, and nothing else on them: no get, list or watch (it can't
+      read any Secret, its own included) and no update, patch or delete (it can't change or remove one). Apps need it
+      to create their own credentials once, e.g. linux-quiz's database password. It is only bound per namespace
+      (RoleBinding in <app>-uat / <app>-prd), so it can't create Secrets anywhere else.
+  - id: KSV-0041
+    paths:
       - "ansible/files/k8s/argocd.yaml"
     statement: >-
       ClusterRole argocd-applicationset-controller may get, list and watch Secrets and ConfigMaps cluster-wide. That is

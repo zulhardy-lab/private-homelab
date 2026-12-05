@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- The app `deployer` accounts (ClusterRole `homelab-app-deployer`) may **create** Secrets in their own namespace.
+  **Why:** devops-projects' `linux-quiz` needs a database password that exists only in the cluster; its deploy script
+  will generate it and create the Secret `linux-quiz-db` once. **Behavior:** create only: no get/list/watch, so the
+  pipeline still can't read any Secret (the bootstrap self-test's `secrets:no` is unchanged), and no
+  update/patch/delete. Trivy's KSV-0041 is accepted for `app-platform.yaml` in `.trivyignore.yaml`.
+  **Constraints:** takes effect when `app-platform.yaml` is next applied by `homelab.yml`; the onboarder and its
+  admission policy are unchanged.
+
 ### Fixed
 
 - `AGENTS.md` named the UAT login role `projects-dev`; it is `projects-uat` (environment `uat`), as

@@ -208,7 +208,7 @@ effectively root access.
 | **Apps** | Every app under devops-projects' `apps/` onboards itself, as `app-onboarder`: it can only create `<app>-uat` / `<app>-prd` namespaces and the standard deploy accounts inside them (RBAC plus an admission policy; no deletes, no Secrets, no Roles). What an app gets is decided here, behind the `platform` approval |
 | **Runner** | Runs as the ordinary user `gha-runner`, not root and not in the `docker` group; only used after a merge; only the homelab and devops-projects repos can use it |
 | **VMs** | The pipeline's `automation` user only accepts 10-minute certificates signed by OpenBao. Your admin account's `sudo` still asks for a password |
-| **Kubernetes** | The admin credential stays on master01 (readable only by your admin user). Each app has its own deploy account per environment: one namespace only, no Secrets, no deleting. UAT can't touch PRD. App pods run as non-root with read-only file systems |
+| **Kubernetes** | The admin credential stays on master01 (readable only by your admin user). Each app has its own deploy account per environment: one namespace only, can create Secrets but never read or change them, no deleting. UAT can't touch PRD. App pods run as non-root with read-only file systems |
 | **Secrets** | OpenBao only listens on master01 itself, over TLS. No admin token is kept; the recovery keys and the unseal key backup are yours to keep safe |
 | **Supply chain** | No `latest` tags anywhere; every download checked by checksum or digest; no "download and run" install scripts |
 | ⚠️ **Accepted trade-off** | **An approved homelab run can change anything** on the VMs and in the cluster. Reviewing the PR, and the approval, are the controls |

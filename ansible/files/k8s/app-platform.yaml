@@ -38,6 +38,12 @@ rules:
   - apiGroups: ["batch"]
     resources: ["jobs"]
     verbs: ["get", "list", "watch", "create", "update", "patch"]
+  # Secrets: create only, so an app's deploy script can create its own Secret once (e.g. linux-quiz's database
+  # password, generated in the pipeline). No get/list/watch: nothing can read a Secret back. No update/patch/delete:
+  # an existing Secret can't be changed or removed. Trivy's KSV-0041, accepted for this file in .trivyignore.yaml.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
