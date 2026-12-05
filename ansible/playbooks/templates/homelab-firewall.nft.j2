@@ -33,6 +33,12 @@ table inet homelab_fw {
     ip saddr @cluster_nodes tcp dport { 6443, 10250 } accept
     ip saddr @cluster_nodes udp dport 8472 accept
 
+{% if inventory_hostname in groups['k3s_agent'] %}
+    # VRRP (IP protocol 112): keepalived on the workers agrees which one holds each floating IP (keepalived.yml).
+    # Without it every worker would think it is alone and claim the addresses at once.
+    ip saddr @cluster_nodes ip protocol 112 accept
+{% endif %}
+
     # node_exporter: Prometheus on master01 reads it
     ip saddr {{ k3s_server_ip }} tcp dport 9100 accept
 

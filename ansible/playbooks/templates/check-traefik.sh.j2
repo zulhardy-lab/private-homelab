@@ -1,0 +1,6 @@
+#!/bin/sh
+# Managed by Ansible (homelab repo, keepalived.yml). keepalived's health check on {{ inventory_hostname }}:
+# healthy if Traefik answers HTTP on this worker's address (any status, e.g. 404 for an unknown host).
+# curl prints 000 when nothing answers.
+code="$(curl -s -o /dev/null --max-time 2 -w '%{http_code}' http://{{ k3s_node_ip }}/)" || true
+[ -n "${code}" ] && [ "${code}" != "000" ]

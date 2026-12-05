@@ -48,6 +48,15 @@ homelab_lan_cidr: "192.168.0.0/24" # the home network; may reach SSH, the dashbo
 # Step 1 keeps SSH open to the whole home network so a mistake cannot lock you out. After Tailscale works on every
 # VM and you have tested SSH over it, set this to false so SSH is reachable from the tailnet only.
 firewall_ssh_from_lan: true
+
+# Floating IPs for web traffic (ansible/playbooks/keepalived.yml, docs/FLOATING-IPS.md). keepalived on the workers
+# keeps each address on one healthy worker (Traefik answering on port 80) and moves it within seconds if that worker
+# goes down. devops-projects' scripts/lib/envs.sh gives each environment its own address (<app>.<ip>.nip.io).
+# The addresses must be free on the home network and outside the router's DHCP range. "prefer": the worker that
+# takes it first; it does not take it back after a failover (nopreempt), so the address only moves when needed.
+floating_ips:
+  - { name: uat, address: "192.168.0.120", vrid: 120, prefer: k8s01 }
+  - { name: prd, address: "192.168.0.121", vrid: 121, prefer: k8s02 }
 # Cluster nodes that are not in the inventory this playbook runs with (the pipeline's automation.ini lists only the
 # three base VMs). They are let in on the cluster ports (6443, 10250, 8472) and SSH between nodes, so the firewall can
 # never cut one off by being applied from the wrong inventory. A node that is also in the inventory is listed once.

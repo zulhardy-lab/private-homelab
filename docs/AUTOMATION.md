@@ -44,7 +44,7 @@ Two repositories share the homelab. Both use **one runner on master01**, registe
 
 | You merge a change to… | Pipeline | What happens |
 |---|---|---|
-| `ansible/**`, `dashboard/**`, `cnpg-rebuild/**`, `scripts/ci-homelab.sh`, `scripts/onboard-app.sh`, `scripts/lib/**`, or the workflow file itself | [`homelab.yml`](../.github/workflows/homelab.yml) | 1. Waits for the `platform` approval. 2. Runs `base.yml`, `k3s.yml`, `openbao.yml`, `automation-access.yml`, `monitoring.yml`, `argocd.yml`, `cnpg.yml` and `dashboard.yml` on the VMs. 3. Applies [`app-platform.yaml`](../ansible/files/k8s/app-platform.yaml) and re-applies the onboarding template to every app already onboarded |
+| `ansible/**`, `dashboard/**`, `cnpg-rebuild/**`, `scripts/ci-homelab.sh`, `scripts/onboard-app.sh`, `scripts/lib/**`, or the workflow file itself | [`homelab.yml`](../.github/workflows/homelab.yml) | 1. Waits for the `platform` approval. 2. Runs `base.yml`, `k3s.yml`, `openbao.yml`, `automation-access.yml`, `monitoring.yml`, `argocd.yml`, `cnpg.yml`, `dashboard.yml` and `keepalived.yml` on the VMs. 3. Applies [`app-platform.yaml`](../ansible/files/k8s/app-platform.yaml) and re-applies the onboarding template to every app already onboarded |
 | Anything else here (docs, other scripts) | None after the merge | Only the PR checks ran |
 
 ✅ To watch it: 🌐 the repo's **Actions** tab → **homelab** → the newest run. A run that's **Waiting** needs your

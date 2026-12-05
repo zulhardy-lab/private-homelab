@@ -1,0 +1,67 @@
+# Floating IPs for web traffic: keepalived on the workers (docs/FLOATING-IPS.md).
+# Each address in floating_ips (group_vars/all.yml) is held by one healthy worker, the one whose Traefik answers, and
+# moves to another within seconds if that worker goes down. Apps are reached at <app>.<address>.nip.io
+# (devops-projects' scripts/lib/envs.sh), so an app stays reachable when any one worker is lost.
+#
+# Needs the firewall to let VRRP (IP protocol 112) in between the workers: homelab-firewall.nft.j2, applied by
+# network.yml, which is run by hand (not by the pipeline). This playbook checks that first and stops if it isn't so:
+# without it every worker would claim every address at once.
+- name: Floating IPs (keepalived)
+  hosts: k3s_agent
+  become: true
+  tasks:
+    - name: Read the firewall's input rules
+      ansible.builtin.command: nft list chain inet homelab_fw input
+      register: keepalived_fw
+      changed_when: false
+      failed_when: false
+
+    - name: Stop if the firewall does not let VRRP in yet
+      ansible.builtin.assert:
+        that:
+          - keepalived_fw.rc == 0
+          - "'vrrp' in keepalived_fw.stdout or 'protocol 112' in keepalived_fw.stdout"
+        fail_msg: >-
+          The firewall on {{ inventory_hostname }} does not allow VRRP (IP protocol 112) yet. Run network.yml by hand
+          first, workers one at a time (docs/FLOATING-IPS.md, "Apply it"), then run this playbook again.
+        quiet: true
+
+    - name: Install keepalived and curl (for the health check)
+      ansible.builtin.apt:
+        name: [keepalived, curl]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Install the health check
+      ansible.builtin.template:
+        src: check-traefik.sh.j2
+        dest: /etc/keepalived/check-traefik.sh
+        owner: root
+        group: root
+        mode: "0755"
+      notify: Reload keepalived
+
+    - name: Write the keepalived configuration (checked with keepalived before it replaces the old file)
+      ansible.builtin.template:
+        src: keepalived.conf.j2
+        dest: /etc/keepalived/keepalived.conf
+        owner: root
+        group: root
+        mode: "0644"
+        validate: keepalived --config-test --use-file %s
+      notify: Reload keepalived
+
+    - name: Start keepalived now and at boot
+      ansible.builtin.systemd_service:
+        name: keepalived
+        state: started
+        enabled: true
+      when: not ansible_check_mode
+
+  handlers:
+    - name: Reload keepalived
+      ansible.builtin.systemd_service:
+        name: keepalived
+        state: reloaded
+      when: not ansible_check_mode
