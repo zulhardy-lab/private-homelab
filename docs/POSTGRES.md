@@ -67,6 +67,12 @@ It only acts when all of these are true:
 
 Each run logs one JSON line: `kubectl -n cnpg-system logs job/<latest cnpg-rebuild job>`.
 
+The job runs on **master01** only (the control plane), never on a worker. A job pod on the worker that goes down would
+stay `Terminating`, and as runs never overlap (`concurrencyPolicy: Forbid`) no later run would start, so nothing would
+ever be rebuilt. If the CronJob shows `ACTIVE 1` and a `LAST SCHEDULE` older than a few minutes, a run is stuck that
+way: delete it with `kubectl -n cnpg-system delete job <that job> --wait=false` and
+`kubectl -n cnpg-system delete pod <its pod> --grace-period=0 --force`; the next run starts within a minute.
+
 **What it may do.** The ClusterRole `homelab-cnpg-rebuild` lets it read nodes and Clusters, and read and delete pods
 and PVCs. The admission policy `homelab-cnpg-rebuild` refuses any delete outside app namespaces, and of anything
 without the `cnpg.io/cluster` label.
