@@ -83,6 +83,7 @@ metadata:
   namespace: cnpg-system
 spec:
   schedule: "* * * * *"
+  # Forbid: a run never overlaps the last one. That is only safe because the job runs on master01 (below).
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 60
   successfulJobsHistoryLimit: 1
@@ -97,6 +98,15 @@ spec:
           serviceAccountName: cnpg-rebuild
           automountServiceAccountToken: true
           restartPolicy: Never
+          # On master01, never on a worker: a job pod on the worker that goes down stays Terminating (nothing can
+          # confirm it stopped), so its Job never finishes and Forbid holds back every later run: no rebuild ever.
+          # If master01 is down, the API server is down too and nothing could be rebuilt anyway.
+          nodeSelector:
+            node-role.kubernetes.io/control-plane: "true"
+          tolerations:
+            - key: node-role.kubernetes.io/control-plane
+              operator: Exists
+              effect: NoSchedule
           securityContext:
             runAsNonRoot: true
             runAsUser: 65534

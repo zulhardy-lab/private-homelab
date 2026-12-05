@@ -34,6 +34,9 @@
 
 ### Fixed
 
+- `cnpg-rebuild` never rebuilt a lost copy when its own job pod had been on the worker that went down: the pod
+  stayed `Terminating`, its Job never finished, and `concurrencyPolicy: Forbid` held back every later run. The job
+  now runs on master01 only (`files/k8s/cnpg-rebuild.yaml`); `docs/POSTGRES.md` says how to clear a stuck run.
 - `docs/POSTGRES.md`: the policy check used a `<app>` placeholder, which the shell reads as a redirect
   (`-bash: app: No such file or directory`). It now sets `app=linux-quiz` first and shows the real denial message
   (checked on the cluster 2026-12-05).

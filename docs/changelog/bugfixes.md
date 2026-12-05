@@ -22,6 +22,22 @@ it to "Fixed Issues" with its problem, root cause, fix and regression risk.
 
 ## Fixed Issues
 
+#### `cnpg-rebuild` never rebuilt the copy lost with k8s01 (2026-12-05)
+- **Problem:** with k8s01 shut down for 18 minutes, `linux-quiz-pg-1` stayed `Terminating` on k8s01 and no
+  `linux-quiz-pg-3` was created, although the rebuild should have acted after 10 minutes. The CronJob showed `ACTIVE 1`
+  and `LAST SCHEDULE 18m`; its only job, `cnpg-rebuild-29941177`, was `FailureTarget` and its pod `Terminating`, and
+  its log could not be read (`dialing 192.168.0.111:10250 ... 502 Bad Gateway`): that pod was on k8s01.
+- **Root cause:** the job pod could run on any worker. The run that started just before k8s01 went down was on
+  k8s01. A pod on a lost node stays `Terminating` until the node answers, so the Job never finishes; with
+  `concurrencyPolicy: Forbid` the CronJob starts no new run while one is active. The rebuild blocked itself on exactly
+  the failure it is there for. The unit tests cover the decision (`rebuild.py`), not where the job runs.
+- **Fix:** the job runs on master01 only (`nodeSelector` on the control-plane label and a toleration for its taint)
+  in `ansible/files/k8s/cnpg-rebuild.yaml`. If master01 is down the API server is down too, so the job can't be held
+  up by a node it could otherwise act on. `docs/POSTGRES.md` says how to spot and clear a stuck run.
+- **Regression risk:** low. The job adds 32 Mi / 10 m requests on master01 for a few seconds a minute. If master01
+  reboots during a run, that run is stuck until master01 is back, which is when the CronJob can run again anyway.
+  Check after the apply: `kubectl -n cnpg-system get pods -o wide` shows new `cnpg-rebuild-*` pods on master01.
+
 #### `POSTGRES.md`'s policy check failed with `-bash: app: No such file or directory` (2026-12-05)
 - **Problem:** running the "Checking it" commands in `docs/POSTGRES.md` as written printed
   `-bash: app: No such file or directory` instead of the expected denial, so the admission policy was not checked.
