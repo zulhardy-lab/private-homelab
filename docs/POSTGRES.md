@@ -53,8 +53,9 @@ CloudNativePG never replaces a copy that went down with its worker: it waits for
 `cnpg-rebuild` closes that gap. Every minute it checks every Cluster with 2 or more instances. When a copy's worker
 has been NotReady for **10 minutes** (`REBUILD_AFTER_SECONDS`, at least 5 minutes), it deletes that copy's PVCs, then
 force-deletes its pod, which is stuck `Terminating`. That is the same order as `kubectl cnpg destroy`. The operator
-then creates a new copy (the next serial, e.g. `-3`) on the free worker, clones it from the primary, and synchronous
-replication resumes.
+then creates a new copy on the free worker, clones it from the primary, and synchronous replication resumes. So a new
+copy comes up about 10 minutes after the worker went down. Check it by its worker and a new PVC, not by its name: it
+may come back under the lost copy's name.
 
 It only acts when all of these are true:
 
