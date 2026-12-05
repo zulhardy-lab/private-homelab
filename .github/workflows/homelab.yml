@@ -1,8 +1,9 @@
 name: homelab
 
 # After a merge that changes the homelab setup, apply the Ansible playbooks to every VM
-# (base.yml, k3s.yml, openbao.yml, automation-access.yml, monitoring.yml, argocd.yml, dashboard.yml), then apply the app platform
-# (ansible/files/k8s/app-platform.yaml) and re-apply the onboarding template to the apps already onboarded.
+# (base.yml, k3s.yml, openbao.yml, automation-access.yml, monitoring.yml, argocd.yml, cnpg.yml, dashboard.yml), then
+# apply the app platform (ansible/files/k8s/app-platform.yaml) and re-apply the onboarding template to the apps
+# already onboarded.
 # New apps are onboarded by zulhardy-lab/devops-projects itself, as app-onboarder. HIGH RISK, so it waits for approval
 # (GitHub environment "platform"). Runs on master01's runner. Gets a 10-minute SSH certificate from OpenBao via GitHub OIDC
 # (scripts/ci-homelab.sh). No stored keys or passwords.

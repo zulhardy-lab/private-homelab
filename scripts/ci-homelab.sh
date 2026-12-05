@@ -20,7 +20,7 @@ source scripts/lib/ci-openbao-login.sh
 # shellcheck source=scripts/lib/app-platform.sh
 source scripts/lib/app-platform.sh
 
-PLAYBOOKS=(base.yml k3s.yml openbao.yml automation-access.yml monitoring.yml argocd.yml dashboard.yml)
+PLAYBOOKS=(base.yml k3s.yml openbao.yml automation-access.yml monitoring.yml argocd.yml cnpg.yml dashboard.yml)
 
 work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/homelab.XXXXXX")"
 chmod 700 "${work}"

@@ -39,3 +39,37 @@ misconfigurations:
       behalf of a logged-in user for resources of Applications; its delete/patch rule is also "*" on "*"). Upstream
       design, limited as described under KSV-0044. Phase 1 has manual sync only, so ArgoCD applies nothing unless a
       logged-in admin presses Sync.
+  # CloudNativePG operator (ansible/files/k8s/cnpg.yaml, docs/POSTGRES.md). All five are the same object: upstream's
+  # ClusterRole cnpg-manager, bound only to the operator's own ServiceAccount cnpg-system/cnpg-manager. Running
+  # databases is its job: it creates each database's pods, Services, Secrets and RBAC in the app's namespace. What
+  # an app may ask it for is limited by the ValidatingAdmissionPolicy homelab-app-postgres (app-platform.yaml).
+  - id: KSV-0041
+    paths:
+      - "ansible/files/k8s/cnpg.yaml"
+    statement: >-
+      ClusterRole cnpg-manager manages Secrets cluster-wide: it creates each database's passwords and certificates
+      and reads them back to configure PostgreSQL. Upstream design; bound only to the operator's ServiceAccount.
+  - id: KSV-0050
+    paths:
+      - "ansible/files/k8s/cnpg.yaml"
+    statement: >-
+      ClusterRole cnpg-manager creates and updates Roles and RoleBindings: each database gets a ServiceAccount with a
+      Role limited to its own objects, in its own namespace. Upstream design; no ClusterRoles, no delete.
+  - id: KSV-0053
+    paths:
+      - "ansible/files/k8s/cnpg.yaml"
+    statement: >-
+      ClusterRole cnpg-manager may exec into pods: the operator runs maintenance commands in its own PostgreSQL pods
+      (e.g. during a switchover). Upstream design; bound only to the operator's ServiceAccount.
+  - id: KSV-0056
+    paths:
+      - "ansible/files/k8s/cnpg.yaml"
+    statement: >-
+      ClusterRole cnpg-manager manages Services: each database gets <cluster>-rw/-ro/-r. Upstream design. Extra
+      Services (managed.services) are refused for apps by homelab-app-postgres.
+  - id: KSV-0114
+    paths:
+      - "ansible/files/k8s/cnpg.yaml"
+    statement: >-
+      ClusterRole cnpg-manager may get and patch its own Mutating/ValidatingWebhookConfigurations, to write the CA of
+      the webhook certificate it generates. Upstream design; it can't create or delete webhook configurations.
