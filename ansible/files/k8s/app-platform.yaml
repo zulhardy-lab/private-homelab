@@ -7,6 +7,9 @@
 # app-onboarder    : the account devops-projects' pipeline onboards new apps with (10-minute tokens through OpenBao).
 #                    It may only create app namespaces and the standard accounts/bindings inside them. It can't
 #                    delete anything, create Roles, read or create Secrets, or mint tokens.
+# homelab-app-postgres (ValidatingAdmissionPolicy)
+#                  : what an app's deployer may put in a CloudNativePG Cluster (no database superuser, no SQL run as
+#                    superuser, no data copied in from or out to anywhere else).
 # homelab-app-onboarder (ValidatingAdmissionPolicy)
 #                  : what keeps app-onboarder inside app namespaces. RBAC alone can't limit which namespace names
 #                    it creates or which namespaces it labels. Load-bearing: devops-projects refuses to onboard if
@@ -44,6 +47,11 @@ rules:
   - apiGroups: [""]
     resources: ["secrets"]
     verbs: ["create"]
+  # PostgreSQL databases run by the CloudNativePG operator (docs/POSTGRES.md). What a Cluster may contain is limited by
+  # the ValidatingAdmissionPolicy homelab-app-postgres at the end of this file. No delete, like everything else here.
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -236,4 +244,65 @@ metadata:
   name: homelab-app-onboarder
 spec:
   policyName: homelab-app-onboarder
+  validationActions: ["Deny"]
+---
+# Applies to the app deployers only (matchConditions: the "deployer" account of any namespace; it is bound only in app
+# namespaces). A deployer may create and change CloudNativePG Clusters, and the operator then acts with its own,
+# much wider rights. This keeps what it can ask the operator for to "a PostgreSQL database for this app":
+#   - no superuser access over the network (enableSuperuserAccess, superuserSecret), and no SQL run as the superuser
+#     when the database is created (bootstrap.initdb.postInit*SQL and their *Refs);
+#   - no data copied in from, or streamed or backed up to, anything outside the Cluster (bootstrap.recovery,
+#     bootstrap.pg_basebackup, bootstrap.initdb.import, externalClusters, replica, backup, plugins);
+#   - no changes to who may log in or how (postgresql.pg_hba, pg_ident, ldap), no extra libraries loaded into the
+#     server (postgresql.shared_preload_libraries), and no extra roles or Services (managed).
+# Sizes and replica counts are not limited here: a deployer can already create PVCs and StatefulSets of any size.
+# A field that is refused can be allowed later by changing this policy in a reviewed PR.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: homelab-app-postgres
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["postgresql.cnpg.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["clusters"]
+  matchConditions:
+    - name: deployers-only
+      expression: "request.userInfo.username.matches('^system:serviceaccount:[^:]+:deployer$')"
+  validations:
+    - message: "Clusters may not enable superuser access (enableSuperuserAccess, superuserSecret)"
+      expression: >-
+        !object.spec.?enableSuperuserAccess.orValue(false) && !has(object.spec.superuserSecret)
+    - message: "Clusters may only bootstrap with initdb, without import or postInit*SQL"
+      expression: >-
+        !has(object.spec.bootstrap) || (
+        !has(object.spec.bootstrap.recovery) && !has(object.spec.bootstrap.pg_basebackup) && (
+        !has(object.spec.bootstrap.initdb) || (
+        !has(object.spec.bootstrap.initdb.import) &&
+        !has(object.spec.bootstrap.initdb.postInitSQL) && !has(object.spec.bootstrap.initdb.postInitSQLRefs) &&
+        !has(object.spec.bootstrap.initdb.postInitApplicationSQL) &&
+        !has(object.spec.bootstrap.initdb.postInitApplicationSQLRefs) &&
+        !has(object.spec.bootstrap.initdb.postInitTemplateSQL) &&
+        !has(object.spec.bootstrap.initdb.postInitTemplateSQLRefs))))
+    - message: "Clusters may not copy data from or to elsewhere (externalClusters, replica, backup, plugins)"
+      expression: >-
+        !has(object.spec.externalClusters) && !has(object.spec.replica) && !has(object.spec.backup) &&
+        !has(object.spec.plugins)
+    - message: "Clusters may not set pg_hba, pg_ident, ldap or shared_preload_libraries"
+      expression: >-
+        !has(object.spec.postgresql) || (
+        !has(object.spec.postgresql.pg_hba) && !has(object.spec.postgresql.pg_ident) &&
+        !has(object.spec.postgresql.ldap) && !has(object.spec.postgresql.shared_preload_libraries))
+    - message: "Clusters may not declare managed roles or Services (managed)"
+      expression: "!has(object.spec.managed)"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: homelab-app-postgres
+spec:
+  policyName: homelab-app-postgres
   validationActions: ["Deny"]
