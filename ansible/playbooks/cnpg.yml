@@ -1,0 +1,46 @@
+# CloudNativePG (PostgreSQL operator) in the cluster, namespace "cnpg-system". Docs: docs/POSTGRES.md.
+#   - files/k8s/cnpg.yaml   pinned upstream install (version, checksum and edits: header of that file)
+# Apps declare their databases as a CloudNativePG "Cluster" in their own namespace; what they may set there is limited
+# by the ValidatingAdmissionPolicy homelab-app-postgres in files/k8s/app-platform.yaml.
+# Applied with --server-side: the Cluster CRD is too large for client-side apply. Server-side apply reports every
+# object as applied whether it changed or not, so these tasks never report "changed"; they are safe to repeat.
+- name: Install CloudNativePG
+  hosts: k3s_server
+  become: true
+  vars:
+    cnpg_field_manager: homelab-ansible
+  tasks:
+    - name: Create the homelab manifest directory
+      ansible.builtin.file:
+        path: /etc/homelab
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Copy the CloudNativePG manifest
+      ansible.builtin.copy:
+        src: "{{ playbook_dir | dirname }}/files/k8s/cnpg.yaml"
+        dest: /etc/homelab/cnpg.yaml
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Apply CloudNativePG
+      ansible.builtin.command: >-
+        k3s kubectl apply --server-side --force-conflicts --field-manager={{ cnpg_field_manager }}
+        -f /etc/homelab/cnpg.yaml
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Wait until the Cluster custom resource definition is ready
+      ansible.builtin.command: >-
+        k3s kubectl wait --for=condition=Established --timeout=120s crd/clusters.postgresql.cnpg.io
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Wait for the operator to be ready
+      ansible.builtin.command: >-
+        k3s kubectl -n cnpg-system rollout status deployment/cnpg-controller-manager --timeout=300s
+      changed_when: false
+      when: not ansible_check_mode
