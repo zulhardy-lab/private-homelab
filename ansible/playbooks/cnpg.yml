@@ -1,5 +1,7 @@
 # CloudNativePG (PostgreSQL operator) in the cluster, namespace "cnpg-system". Docs: docs/POSTGRES.md.
-#   - files/k8s/cnpg.yaml   pinned upstream install (version, checksum and edits: header of that file)
+#   - files/k8s/cnpg.yaml          pinned upstream install (version, checksum and edits: header of that file)
+#   - files/k8s/cnpg-rebuild.yaml  the CronJob that rebuilds a standby lost with its worker (script:
+#                                  cnpg-rebuild/rebuild.py, put into the ConfigMap cnpg-rebuild-script here)
 # Apps declare their databases as a CloudNativePG "Cluster" in their own namespace; what they may set there is limited
 # by the ValidatingAdmissionPolicy homelab-app-postgres in files/k8s/app-platform.yaml.
 # Applied with --server-side: the Cluster CRD is too large for client-side apply. Server-side apply reports every
@@ -42,5 +44,35 @@
     - name: Wait for the operator to be ready
       ansible.builtin.command: >-
         k3s kubectl -n cnpg-system rollout status deployment/cnpg-controller-manager --timeout=300s
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Copy the standby rebuild script and its manifest
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "/etc/homelab/{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - { src: "{{ playbook_dir | dirname | dirname }}/cnpg-rebuild/rebuild.py", dest: cnpg-rebuild.py }
+        - { src: "{{ playbook_dir | dirname }}/files/k8s/cnpg-rebuild.yaml", dest: cnpg-rebuild.yaml }
+
+    # The ConfigMap is generated from the script file, so the script and its tests stay in one place.
+    - name: Put the rebuild script into the ConfigMap cnpg-rebuild-script
+      ansible.builtin.shell: >-
+        set -o pipefail &&
+        k3s kubectl -n cnpg-system create configmap cnpg-rebuild-script
+        --from-file=rebuild.py=/etc/homelab/cnpg-rebuild.py --dry-run=client -o yaml
+        | k3s kubectl apply --server-side --force-conflicts --field-manager={{ cnpg_field_manager }} -f -
+      args:
+        executable: /bin/bash
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Apply the standby rebuild CronJob, its RBAC and admission policy
+      ansible.builtin.command: >-
+        k3s kubectl apply --server-side --force-conflicts --field-manager={{ cnpg_field_manager }}
+        -f /etc/homelab/cnpg-rebuild.yaml
       changed_when: false
       when: not ansible_check_mode

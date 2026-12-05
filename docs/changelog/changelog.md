@@ -4,6 +4,16 @@
 
 ### Added
 
+- `cnpg-rebuild`: a CronJob in `cnpg-system` (every minute) that rebuilds a CloudNativePG copy lost with its worker.
+  **Why:** CloudNativePG waits for a lost worker to come back before it replaces that copy, so after a worker loss
+  an app database ran on one copy until then. **Behavior:** when a copy's worker has been NotReady for 10 minutes
+  (`REBUILD_AFTER_SECONDS`), it deletes that copy's PVCs and force-deletes its stuck pod; the operator then clones a
+  new copy onto the free worker. Never the primary, never during a failover, only with a Ready primary and a free
+  worker, at most one per Cluster per run. **Constraints:** ClusterRole `homelab-cnpg-rebuild` (read nodes/Clusters,
+  read/delete pods and PVCs); admission policy `homelab-cnpg-rebuild` limits its deletes to CloudNativePG objects in
+  app namespaces. A shutdown longer than 10 minutes also rebuilds (suspend the CronJob for long maintenance).
+  Script `cnpg-rebuild/rebuild.py` (standard library), 18 unit tests run by `lint.sh`. Docs: `docs/POSTGRES.md`.
+
 - CloudNativePG 1.30.2, the PostgreSQL operator, in namespace `cnpg-system` (`ansible/files/k8s/cnpg.yaml`, applied by
   the new playbook `cnpg.yml`, which `homelab.yml` runs after `argocd.yml`). **Why:** devops-projects' `linux-quiz`
   went down when the worker holding its single PostgreSQL pod was shut down; a `local-path` volume can't move, so

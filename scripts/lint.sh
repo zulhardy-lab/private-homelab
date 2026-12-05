@@ -28,4 +28,7 @@ python3 -I scripts/lib/check-argocd-namespaces.py ansible/files/k8s/argocd.yaml
 echo "== dashboard tests =="
 python3 -B -m unittest discover -s dashboard/tests -v
 
+echo "== cnpg-rebuild tests =="
+python3 -B -m unittest discover -s cnpg-rebuild/tests -v
+
 echo "All checks passed."

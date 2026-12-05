@@ -16,6 +16,7 @@ on:
     paths:
       - "ansible/**"
       - "dashboard/**"
+      - "cnpg-rebuild/**"
       - "scripts/ci-homelab.sh"
       - "scripts/onboard-app.sh"
       - "scripts/lib/**"

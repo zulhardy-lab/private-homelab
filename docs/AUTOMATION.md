@@ -44,7 +44,7 @@ Two repositories share the homelab. Both use **one runner on master01**, registe
 
 | You merge a change to… | Pipeline | What happens |
 |---|---|---|
-| `ansible/**`, `dashboard/**`, `scripts/ci-homelab.sh`, `scripts/onboard-app.sh`, `scripts/lib/**`, or the workflow file itself | [`homelab.yml`](../.github/workflows/homelab.yml) | 1. Waits for the `platform` approval. 2. Runs `base.yml`, `k3s.yml`, `openbao.yml`, `automation-access.yml`, `monitoring.yml`, `argocd.yml`, `cnpg.yml` and `dashboard.yml` on the VMs. 3. Applies [`app-platform.yaml`](../ansible/files/k8s/app-platform.yaml) and re-applies the onboarding template to every app already onboarded |
+| `ansible/**`, `dashboard/**`, `cnpg-rebuild/**`, `scripts/ci-homelab.sh`, `scripts/onboard-app.sh`, `scripts/lib/**`, or the workflow file itself | [`homelab.yml`](../.github/workflows/homelab.yml) | 1. Waits for the `platform` approval. 2. Runs `base.yml`, `k3s.yml`, `openbao.yml`, `automation-access.yml`, `monitoring.yml`, `argocd.yml`, `cnpg.yml` and `dashboard.yml` on the VMs. 3. Applies [`app-platform.yaml`](../ansible/files/k8s/app-platform.yaml) and re-applies the onboarding template to every app already onboarded |
 | Anything else here (docs, other scripts) | None after the merge | Only the PR checks ran |
 
 ✅ To watch it: 🌐 the repo's **Actions** tab → **homelab** → the newest run. A run that's **Waiting** needs your
@@ -87,7 +87,7 @@ reviewers, the scripts refuse to continue (`require_protected_environment` in
 
 | Check | When | Fails the pipeline when |
 |---|---|---|
-| Lint ([`lint.sh`](../scripts/lint.sh)): yamllint, Ansible syntax check, ansible-lint, shellcheck, the dashboard's unit tests | Every PR | Any error |
+| Lint ([`lint.sh`](../scripts/lint.sh)): yamllint, Ansible syntax check, ansible-lint, shellcheck, the dashboard's and cnpg-rebuild's unit tests | Every PR | Any error |
 | Repo scan ([`security-scan.sh repo`](../scripts/security-scan.sh)) | Every PR | Any secret; a HIGH or CRITICAL misconfiguration; a CRITICAL vulnerability that has a fix |
 
 App tests (unit tests, integration tests, image scans, smoke tests) run in devops-projects.
