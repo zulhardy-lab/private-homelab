@@ -52,8 +52,10 @@ There are **no backups** yet. `backup` and `plugins` are refused until there is 
 ```bash
 kubectl -n cnpg-system get deploy cnpg-controller-manager
 kubectl get validatingadmissionpolicy homelab-app-postgres
-# As an app's deployer, superuser access must be refused (a server-side dry run creates nothing):
-kubectl --as=system:serviceaccount:<app>-uat:deployer -n <app>-uat create --dry-run=server -f - <<'EOF'
+# As an app's deployer, superuser access must be refused (a server-side dry run creates nothing).
+# Set app to any onboarded app:
+app=linux-quiz
+kubectl --as="system:serviceaccount:${app}-uat:deployer" -n "${app}-uat" create --dry-run=server -f - <<'EOF'
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -64,7 +66,8 @@ spec:
   storage:
     size: 1Gi
 EOF
-# Expected: denied request: ValidatingAdmissionPolicy 'homelab-app-postgres' ...
+# Expected: ... ValidatingAdmissionPolicy 'homelab-app-postgres' with binding 'homelab-app-postgres' denied request:
+#           Clusters may not enable superuser access (enableSuperuserAccess, superuserSecret)
 ```
 
 ## Upgrading the operator
