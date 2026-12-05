@@ -12,6 +12,7 @@ the options considered are in devops-projects' `docs/superpowers/specs/2026-12-0
 | CloudNativePG operator 1.30.2 (1 replica, 100 Mi memory request, 200 Mi limit) | Namespace `cnpg-system` | [`cnpg.yaml`](../ansible/files/k8s/cnpg.yaml), applied by [`cnpg.yml`](../ansible/playbooks/cnpg.yml) in `homelab.yml` |
 | Permission for app deployers to create and change `clusters.postgresql.cnpg.io` (no delete) | `homelab-app-deployer` | [`app-platform.yaml`](../ansible/files/k8s/app-platform.yaml) |
 | What a deployer may put in a `Cluster` | ValidatingAdmissionPolicy `homelab-app-postgres` | same file |
+| Rebuilding a copy lost with its worker (below) | CronJob `cnpg-rebuild` in `cnpg-system`, every minute | [`cnpg-rebuild.yaml`](../ansible/files/k8s/cnpg-rebuild.yaml), script [`cnpg-rebuild/rebuild.py`](../cnpg-rebuild/rebuild.py) |
 
 The operator is a single pod. If its worker goes down, it is recreated on another one after 30 s
 (`node_failure_toleration_seconds`), like any Deployment. While it is away, running databases keep serving; only
@@ -44,6 +45,50 @@ Each instance has its own `local-path` volume on its worker. With `instances: 2`
 two copies are on different workers; with synchronous replication (`method: any`, `number: 1`,
 `dataDurability: preferred`) a committed write is on both while both are up, and writes keep working when only one
 is left. Losing the primary's worker promotes the standby; when the worker returns, its instance rejoins as a standby.
+
+### Rebuilding a lost copy
+
+CloudNativePG never replaces a copy that went down with its worker: it waits for the worker to come back
+(`reusePVC`, default `true`) and then lets that copy catch up. Until then the database runs on one copy. The CronJob
+`cnpg-rebuild` closes that gap. Every minute it checks every Cluster with 2 or more instances. When a copy's worker
+has been NotReady for **10 minutes** (`REBUILD_AFTER_SECONDS`, at least 5 minutes), it deletes that copy's PVCs, then
+force-deletes its pod, which is stuck `Terminating`. That is the same order as `kubectl cnpg destroy`. The operator
+then creates a new copy (the next serial, e.g. `-3`) on the free worker, clones it from the primary, and synchronous
+replication resumes.
+
+It only acts when all of these are true:
+
+- the lost copy is **not the primary**, and no failover or switchover is in progress
+  (`currentPrimary == targetPrimary`);
+- the primary's pod is Ready, on a Ready worker;
+- a Ready, schedulable worker holds no copy of that Cluster, so the new copy can be placed (copies never share a
+  worker);
+- it hasn't already acted on that Cluster in this run (at most one rebuild per Cluster per run).
+
+Each run logs one JSON line: `kubectl -n cnpg-system logs job/<latest cnpg-rebuild job>`.
+
+**What it may do.** The ClusterRole `homelab-cnpg-rebuild` lets it read nodes and Clusters, and read and delete pods
+and PVCs. The admission policy `homelab-cnpg-rebuild` refuses any delete outside app namespaces, and of anything
+without the `cnpg.io/cluster` label.
+
+**When the worker comes back**, its old copy is gone from the Cluster. `local-path` deletes the old data directory
+once that worker answers again.
+
+**Planned maintenance longer than 10 minutes** (a worker shut down on purpose) also triggers a rebuild. That is
+harmless: it just copies the database. To avoid it, suspend the CronJob first:
+`kubectl -n cnpg-system patch cronjob cnpg-rebuild -p '{"spec":{"suspend":true}}'`. Set `suspend` back to `false`
+afterwards.
+
+**Trying it safely:** a one-off job with `DRY_RUN=1` logs `would rebuild ...` (or `nothing to rebuild`) and deletes
+nothing:
+
+```bash
+kubectl -n cnpg-system create job rebuild-check --from=cronjob/cnpg-rebuild --dry-run=client -o json   | python3 -c 'import json, sys; j = json.load(sys.stdin)
+j["spec"]["template"]["spec"]["containers"][0]["env"].append({"name": "DRY_RUN", "value": "1"})
+print(json.dumps(j))'   | kubectl apply -f -
+kubectl -n cnpg-system logs -f job/rebuild-check
+kubectl -n cnpg-system delete job rebuild-check
+```
 
 There are **no backups** yet. `backup` and `plugins` are refused until there is object storage to back up to.
 
