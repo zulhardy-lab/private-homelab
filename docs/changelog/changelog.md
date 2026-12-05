@@ -24,6 +24,10 @@
 
 ### Fixed
 
+- `docs/POSTGRES.md`: the policy check used a `<app>` placeholder, which the shell reads as a redirect
+  (`-bash: app: No such file or directory`). It now sets `app=linux-quiz` first and shows the real denial message
+  (checked on the cluster 2026-12-05).
+
 - `AGENTS.md` named the UAT login role `projects-dev`; it is `projects-uat` (environment `uat`), as
   `scripts/bootstrap-automation.sh` creates it and `docs/OPENBAO.md` describes it. Documentation only: no role or
   pipeline changed (`bugfixes.md`).

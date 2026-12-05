@@ -22,6 +22,15 @@ it to "Fixed Issues" with its problem, root cause, fix and regression risk.
 
 ## Fixed Issues
 
+#### `POSTGRES.md`'s policy check failed with `-bash: app: No such file or directory` (2026-12-05)
+- **Problem:** running the "Checking it" commands in `docs/POSTGRES.md` as written printed
+  `-bash: app: No such file or directory` instead of the expected denial, so the admission policy was not checked.
+- **Root cause:** the command used `<app>-uat` as a placeholder; the shell reads `<app` as "read input from the file
+  app".
+- **Fix:** the example sets `app=linux-quiz` and uses `${app}`; the expected output is the real message, as seen on
+  the cluster: `homelab-app-postgres` denied the request with "Clusters may not enable superuser access".
+- **Regression risk:** none; documentation only. In shell examples, use a variable, never `<placeholder>`.
+
 #### `AGENTS.md` still named the UAT login role `projects-dev` (2026-12-04)
 - **Problem:** `AGENTS.md` listed devops-projects' OpenBao login roles as `projects-check` / `projects-onboard` /
   `projects-dev` / `projects-prd`. The UAT role is `projects-uat` (GitHub environment `uat`). An agent designing a new
