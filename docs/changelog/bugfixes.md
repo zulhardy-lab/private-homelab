@@ -46,6 +46,17 @@ it to "Fixed Issues" with its problem, root cause, fix and regression risk.
   rules (41 to 39 `KUBE-NWPLCY` lines), and a connection from `argocd-server` (another node) to Redis on k8s02 went from
   refused to open before the other VMs were changed. All four nodes stayed `Ready`.
 
+#### An Application deleted by hand was not recreated until the ApplicationSet controller restarted (2026-12-06)
+- **Problem:** after `dreadnought-uat` was deleted in the UI (Background delete), the ApplicationSet did not create it
+  again, even after `argocd.argoproj.io/application-set-refresh=true`. `kubectl get application` said `NotFound`, while
+  the ApplicationSet's status still listed it as Synced and Healthy. Its log showed `created Application` at 06:16:49,
+  updates until 06:21:18, then nothing. `dreadnought-prd`, deleted the same way, came back.
+- **Root cause:** not proven. The controller most likely kept a stale view of the Application (the delete was slow
+  because ArgoCD removes the workloads first) and missed the final delete.
+- **Fix:** `kubectl -n argocd rollout restart deploy/argocd-applicationset-controller`; the Application came back at once.
+  Written down in `docs/ARGOCD.md` ("Deleting an Application by hand"). No config change.
+- **Regression risk:** none; documentation only. The restart touches no Application or workload.
+
 #### Image Updater skipped every ArgoCD app: the project hid the Pods (2026-12-06)
 - **Problem:** after `dreadnought` opted in, a new image was built but Image Updater never committed its tag. The log
   said `images_considered=0 images_skipped=1`, and at debug level `Image 'zulhardy-lab/dreadnought' seems not to be live

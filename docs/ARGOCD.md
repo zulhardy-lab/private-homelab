@@ -150,10 +150,17 @@ a person presses Sync on <app>-prd as "approver"                 -> PRD runs the
   (devops-projects checks it), which keeps even a ticked Prune from deleting that object.
 - **PRD gets the newest build**, which is not always the one UAT ran if several merges follow each other: compare the
   tag in the PRD diff with UAT's before pressing Sync.
-- **Rollback.** PRD: History and Rollback should work for the approver, since it is a Sync of an earlier revision; it has
-  not been tried on a two-source Application yet, so try it once on `dreadnought` before relying on it. The config repo
-  still has the new tag, so make Git agree by reverting the tag commit (a pull request in `devops-projects-env`) and
-  press Sync. UAT: auto-sync is on, so the button is off; revert in Git.
+- **Rollback.** PRD: History and Rollback work for the approver (tried on `dreadnought-prd`, a two-source Application,
+  2026-12-06: the older chart and config revisions were deployed, the app showed OutOfSync against Git, and Sync
+  returned it to the newest). Leave Prune off. The config repo still has the new tag, so make Git agree by reverting the
+  tag commit (a pull request in `devops-projects-env`) and press Sync. UAT: auto-sync is on, so the button is off; revert in Git.
+- **Deleting an Application by hand** (admin only; the approver cannot). The UI's default delete (Foreground or
+  Background) also deletes the app's workloads; only **Non-cascading** keeps them. The ApplicationSet creates the
+  Application again from Git, but a recreated PRD Application starts with an empty **History** (no rollback entries)
+  and nothing deployed until the approver presses Sync; UAT redeploys by itself. Once the ApplicationSet did not create
+  `dreadnought-uat` again (its status still listed it, the API did not) until its controller was restarted:
+  `kubectl -n argocd rollout restart deploy/argocd-applicationset-controller`. To stop an app for good, delete its
+  `argocd.yaml` and add `deploy.disabled` in `devops-projects`; deleting the Application does not stop it.
 - **First sync of a new app.** Its `<env>/<app>/image.yaml` must exist in `devops-projects-env` (seed it by hand), and its
   namespaces must exist (onboarding makes them; the sync retries until they do).
 
