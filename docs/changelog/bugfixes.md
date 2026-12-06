@@ -22,6 +22,26 @@ it to "Fixed Issues" with its problem, root cause, fix and regression risk.
 
 ## Fixed Issues
 
+#### ArgoCD pods refused connections across nodes: Tailscale's rules stopped the NetworkPolicy sync (2026-12-06)
+- **Problem:** the ArgoCD UI and apps failed intermittently (`connection refused` to Redis `:6379` and the repo-server
+  `:8081`, `Unable to load data`), from before the reboot. Pods on the same node as the target worked; pods on other nodes
+  were refused immediately (not a timeout). The `argocd-redis-network-policy` log showed thousands of `DROP by policy`.
+- **Root cause:** k3s enforces NetworkPolicies with kube-router, which reads the node's rules with the `iptables-save`
+  bundled in k3s before every update. Tailscale (1.106.4, nftables mode) had added native rules to the same tables with
+  arithmetic on the packet mark (`meta mark set meta mark & 0xff04ffff | 0x00040000` in `ts-forward`, `ct mark &` rules
+  in the mangle table). `iptables-save` cannot parse them: `Parsing nftables rule failed ... meta sreg is not an immediate`
+  (k3s log, `npc_iptables.go:175 Aborting sync`) on all workers. Every sync aborted, so each node kept the policy rules from
+  before the failures, which list the old pod addresses. A pod restarted onto another node got a new address that those
+  rules did not allow, so it was rejected. The firewall table `homelab_fw` was ruled out first: loaded alone in a test
+  namespace it parses fine.
+- **Fix:** `network.yml` sets `tailscale set --netfilter-mode=off` (only when not already `NetfilterMode` 0), and the join
+  command in `docs/TAILSCALE.md` carries `--netfilter-mode=off`. Tailscale then adds no firewall rules at all.
+  Roll out one VM at a time, workers first: run `network.yml --limit <vm>`, then restart `k3s-agent` (`k3s` on master01) so
+  the policy rules are rebuilt from the current pods, then check the two commands in "Check that it works".
+- **Regression risk:** with netfilter off, Tailscale subnet routing and exit nodes do not work; nothing here uses them.
+  The firewall still accepts `tailscale0` (`homelab_fw`), so tailnet access to the VMs is unchanged. Not yet applied: the
+  setting was chosen from the documented flag and the logs, and is confirmed on the first VM before the others.
+
 #### Image Updater skipped every ArgoCD app: the project hid the Pods (2026-12-06)
 - **Problem:** after `dreadnought` opted in, a new image was built but Image Updater never committed its tag. The log
   said `images_considered=0 images_skipped=1`, and at debug level `Image 'zulhardy-lab/dreadnought' seems not to be live

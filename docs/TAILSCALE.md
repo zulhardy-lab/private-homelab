@@ -70,9 +70,11 @@ leaves the old file. The previous file is kept next to it as a dated backup.
 
 Do this on each VM, after the playbook ran there. `--accept-dns=false` keeps Tailscale from replacing the VM's DNS
 settings (the cluster's DNS must not change). `--ssh=false` keeps SSH as plain sshd, with your existing keys.
+`--netfilter-mode=off` keeps Tailscale from adding its own firewall rules: the playbook already sets this, and `tailscale up`
+refuses to run without the flag once it is set. Tailscale's rules break k3s's NetworkPolicy sync (see below).
 
 ```bash
-sudo tailscale up --hostname=master01 --accept-dns=false --ssh=false
+sudo tailscale up --hostname=master01 --accept-dns=false --ssh=false --netfilter-mode=off
 ```
 
 It prints a login link; open it in a browser and approve the machine. Use `--hostname=k8s01` and `--hostname=k8s02` on
@@ -117,6 +119,16 @@ From your PC on the home network: the dashboard at `http://192.168.0.110:8080` a
 
 A port that must now be closed, from your PC: `curl -m 3 https://192.168.0.110:6443` and
 `curl -m 3 http://192.168.0.111:9100/metrics` both time out.
+
+Tailscale must not own firewall rules, or k3s cannot update its NetworkPolicy rules. On each VM:
+
+```bash
+sudo nft list ruleset 2>/dev/null | grep -c "ts-input"                       # 0
+sudo journalctl -u k3s-agent --since "10 minutes ago" --no-pager | grep -c "meta sreg"   # 0 (on master01: -u k3s)
+```
+
+If a count is not `0`, check `tailscale debug prefs | grep NetfilterMode` (it must be `0`) and run
+`sudo tailscale set --netfilter-mode=off`.
 
 ## Make SSH tailnet-only
 
