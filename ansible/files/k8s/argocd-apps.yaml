@@ -1,0 +1,46 @@
+# What ArgoCD may deploy for apps (docs/ARGOCD.md, "Phase 2: apps"). Applied by ansible/playbooks/argocd.yml.
+# Apps opt in with apps/<app>/argocd.yaml in devops-projects; the ApplicationSet below then creates <app>-uat and
+# <app>-prd. The ArgoCD controller can write to the whole cluster, so this project is the only limit on an app:
+#   - sources: the devops-projects chart and the devops-projects-env repo (image tags), both public (no credential).
+#   - destinations: the in-cluster server, namespaces *-uat and *-prd only (not kube-system, argocd, ...).
+#   - no cluster-scoped kinds, no Namespace creation (onboarding makes the namespaces).
+#   - namespaced kinds: exactly what the app deployer role can create (app-platform.yaml, homelab-app-deployer),
+#     and never a Secret. scripts/lib/check-argocd-apps.py keeps the two lists equal (run by lint.sh).
+# OpenBao, app-platform.yaml, app-deployer-rbac.yaml.tmpl and openbao-broker.yaml are NOT managed by ArgoCD.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: apps
+  namespace: argocd
+spec:
+  description: Apps from devops-projects that opt in to ArgoCD (app namespaces only, no Secrets)
+  sourceRepos:
+    - https://github.com/zulhardy-lab/devops-projects.git
+    - https://github.com/zulhardy-lab/devops-projects-env.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "*-uat"
+    - server: https://kubernetes.default.svc
+      namespace: "*-prd"
+  namespaceResourceWhitelist:
+    - group: apps
+      kind: Deployment
+    - group: apps
+      kind: StatefulSet
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: ConfigMap
+    - group: ""
+      kind: PersistentVolumeClaim
+    - group: networking.k8s.io
+      kind: Ingress
+    - group: autoscaling
+      kind: HorizontalPodAutoscaler
+    - group: batch
+      kind: Job
+    - group: postgresql.cnpg.io
+      kind: Cluster
+  # Objects in an app namespace that no Application manages show up as warnings; nothing is deleted.
+  orphanedResources:
+    warn: true
