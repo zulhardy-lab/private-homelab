@@ -39,8 +39,12 @@ it to "Fixed Issues" with its problem, root cause, fix and regression risk.
   Roll out one VM at a time, workers first: run `network.yml --limit <vm>`, then restart `k3s-agent` (`k3s` on master01) so
   the policy rules are rebuilt from the current pods, then check the two commands in "Check that it works".
 - **Regression risk:** with netfilter off, Tailscale subnet routing and exit nodes do not work; nothing here uses them.
-  The firewall still accepts `tailscale0` (`homelab_fw`), so tailnet access to the VMs is unchanged. Not yet applied: the
-  setting was chosen from the documented flag and the logs, and is confirmed on the first VM before the others.
+  The firewall still accepts `tailscale0` (`homelab_fw`), so tailnet access to the VMs is unchanged.
+- **Applied and confirmed (2026-12-06):** done by hand, one VM at a time (k8s02, k8s01, k8s03, master01), each with the
+  k3s restart. On every VM `tailscale debug prefs` shows `NetfilterMode` 0, no `ts-input` rule is left, the VM is still
+  on the tailnet, and the k3s log has no `meta sreg` line after the restart. On k8s02 the restart rebuilt the policy
+  rules (41 to 39 `KUBE-NWPLCY` lines), and a connection from `argocd-server` (another node) to Redis on k8s02 went from
+  refused to open before the other VMs were changed. All four nodes stayed `Ready`.
 
 #### Image Updater skipped every ArgoCD app: the project hid the Pods (2026-12-06)
 - **Problem:** after `dreadnought` opted in, a new image was built but Image Updater never committed its tag. The log
