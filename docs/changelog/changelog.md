@@ -4,6 +4,12 @@
 
 ### Fixed
 
+- `network.yml` now runs `tailscale set --netfilter-mode=off` on every VM (and the join command in `docs/TAILSCALE.md` has the
+  flag). **Why:** Tailscale's own nftables rules (`ts-input`, `ts-forward`, `ts-postrouting`) use arithmetic on the packet
+  mark, which the `iptables-save` bundled with k3s cannot read, so k3s's NetworkPolicy sync aborted every pass and the
+  ArgoCD pods were refused across nodes (recorded in `bugfixes.md`). **Behavior:** Tailscale adds no firewall rules;
+  the NetworkPolicy rules update again. **Constraints:** needs `network.yml` run by hand on each VM, then a `k3s-agent` (`k3s` on
+  master01) restart; Tailscale subnet routing and exit nodes would not work with it, and nothing here uses them.
 - ArgoCD apps projects `apps-uat` and `apps-prd` now also allow `ReplicaSet` and `Pod`. **Why:** a project hides the live
   objects it does not allow, so an app showed no Pods and no running image, and Image Updater skipped it (recorded in
   `bugfixes.md`). **Behavior:** the app tree shows its Pods; Image Updater commits new tags. **Constraints:** a chart still

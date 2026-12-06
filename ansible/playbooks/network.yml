@@ -116,6 +116,25 @@
         daemon_reload: true
       when: not ansible_check_mode
 
+    # Tailscale's own netfilter rules (chains ts-input, ts-forward, ts-postrouting) include native nftables
+    # arithmetic on the packet mark ("meta mark set meta mark & ... | ..."). The iptables-save that k3s bundles cannot
+    # read them ("meta sreg is not an immediate"), so k3s's NetworkPolicy sync aborted on every pass and the nodes kept
+    # stale policy rules (bugfixes.md, 2026-12-06). These VMs use neither subnet routing nor an exit node, and the
+    # firewall above already accepts tailscale0, so Tailscale is told not to manage netfilter at all.
+    - name: Read Tailscale's saved settings
+      ansible.builtin.command: tailscale debug prefs
+      register: tailscale_prefs
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Tell Tailscale not to manage netfilter rules
+      ansible.builtin.command: tailscale set --netfilter-mode=off
+      changed_when: true
+      when:
+        - not ansible_check_mode
+        - >-
+          '"NetfilterMode": 0' not in tailscale_prefs.stdout
+
   handlers:
     - name: Load firewall rules
       ansible.builtin.systemd_service:
