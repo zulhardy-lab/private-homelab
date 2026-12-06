@@ -44,3 +44,92 @@ spec:
   # Objects in an app namespace that no Application manages show up as warnings; nothing is deleted.
   orphanedResources:
     warn: true
+---
+# One Application per app folder with apps/<app>/argocd.yaml on main, per environment: <app>-uat and <app>-prd,
+# in the namespace of the same name (made by onboarding, so CreateNamespace is off and a first sync retries).
+#   - Sources: the chart (devops-projects, apps/<app>/chart, main) and the image tag (devops-projects-env, main,
+#     <env>/<app>/image.yaml). They are different repositories on purpose: ArgoCD refuses one repository at two
+#     revisions. The ingress host is set here like scripts/lib/envs.sh does for the push pipeline.
+#   - UAT syncs by itself and heals drift; PRD has no automated sync: a person presses Sync (account "approver").
+#     Prune is off everywhere: ArgoCD never deletes anything an app's chart stops listing.
+#   - No finalizer, and preserveResourcesOnDeletion: deleting an Application or this ApplicationSet keeps the workloads.
+#   - The Application name comes from the folder (path.basename), not from the file's content, so a wrong app name inside
+#     argocd.yaml cannot point at another app's chart. The file only has to exist and be valid YAML.
+#   - The annotations tell Image Updater (two ImageUpdater resources, argocd-image-updater-apps.yaml) which image to
+#     watch and which file in the env repo to write. Tested in a spike on 2026-12-06 (docs/ARGOCD.md).
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: apps
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  generators:
+    - matrix:
+        generators:
+          - git:
+              repoURL: https://github.com/zulhardy-lab/devops-projects.git
+              revision: main
+              files:
+                - path: "apps/*/argocd.yaml"
+          - list:
+              elements:
+                - env: uat
+                  ip: 192.168.0.120
+                - env: prd
+                  ip: 192.168.0.121
+  template:
+    metadata:
+      name: "{{.path.basename}}-{{.env}}"
+      annotations:
+        argocd-image-updater.argoproj.io/image-list: "app=ghcr.io/zulhardy-lab/{{.path.basename}}"
+        argocd-image-updater.argoproj.io/app.update-strategy: "newest-build"
+        argocd-image-updater.argoproj.io/app.allow-tags: "regexp:^sha-[0-9a-f]{40}$"
+        argocd-image-updater.argoproj.io/app.helm.image-spec: "image"
+        argocd-image-updater.argoproj.io/write-back-method: "git:secret:argocd/git-creds"
+        argocd-image-updater.argoproj.io/git-repository: "https://github.com/zulhardy-lab/devops-projects-env.git"
+        argocd-image-updater.argoproj.io/git-branch: "main"
+        argocd-image-updater.argoproj.io/write-back-target: "helmvalues:/{{.env}}/{{.path.basename}}/image.yaml"
+    spec:
+      project: apps
+      sources:
+        - repoURL: https://github.com/zulhardy-lab/devops-projects.git
+          targetRevision: main
+          path: "apps/{{.path.basename}}/chart"
+          helm:
+            valueFiles:
+              - values.yaml
+              - "values-{{.env}}.yaml"
+              - "$values/{{.env}}/{{.path.basename}}/image.yaml"
+            parameters:
+              - name: ingress.host
+                value: "{{.path.basename}}.{{.ip}}.nip.io"
+                forceString: true
+        - repoURL: https://github.com/zulhardy-lab/devops-projects-env.git
+          targetRevision: main
+          ref: values
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{.path.basename}}-{{.env}}"
+      syncPolicy:
+        syncOptions:
+          - CreateNamespace=false
+        retry:
+          limit: 5
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 3m
+  # Only UAT is automatic. For PRD the patch renders to nothing, so the base syncPolicy (retry, options) stays as it is.
+  # (A patch that left "syncPolicy:" empty would delete it: a null removes the field when the patch is merged.)
+  templatePatch: |
+    {{- if eq .env "uat" }}
+    spec:
+      syncPolicy:
+        automated:
+          prune: false
+          selfHeal: true
+    {{- end }}

@@ -1,0 +1,25 @@
+# Tells Image Updater which Applications to watch (docs/ARGOCD.md, "Phase 2: apps"). One resource per environment.
+# The settings (image, strategy, tag filter, which file in devops-projects-env to write) are NOT here: they are
+# annotations on each Application, set by the ApplicationSet "apps" from the app's name, so a new app needs no change
+# in this repo. Image Updater commits the newest tag to the env repo (GitHub App credential in the Secret
+# argocd/git-creds, created by hand, never in Git); ArgoCD does the deploying.
+# UAT picks it up by itself; PRD shows OutOfSync until a person presses Sync.
+apiVersion: argocd-image-updater.argoproj.io/v1alpha1
+kind: ImageUpdater
+metadata:
+  name: apps-uat
+  namespace: argocd
+spec:
+  applicationRefs:
+    - namePattern: "*-uat"
+      useAnnotations: true
+---
+apiVersion: argocd-image-updater.argoproj.io/v1alpha1
+kind: ImageUpdater
+metadata:
+  name: apps-prd
+  namespace: argocd
+spec:
+  applicationRefs:
+    - namePattern: "*-prd"
+      useAnnotations: true
