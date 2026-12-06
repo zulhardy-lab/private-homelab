@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- ArgoCD apps projects `apps-uat` and `apps-prd` now also allow `ReplicaSet` and `Pod`. **Why:** a project hides the live
+  objects it does not allow, so an app showed no Pods and no running image, and Image Updater skipped it (recorded in
+  `bugfixes.md`). **Behavior:** the app tree shows its Pods; Image Updater commits new tags. **Constraints:** a chart still
+  cannot deploy either kind (`chart-check.sh`); the check requires exactly the deployer kinds plus these two. After the apply,
+  hard-refresh the app once.
+
 ### Added
 
 - ArgoCD Phase 2, apps: the AppProjects `apps-uat` and `apps-prd`, the ApplicationSet `apps`, two `ImageUpdater` resources and the account

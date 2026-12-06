@@ -52,6 +52,11 @@ ORPHAN_IGNORE = {  # (group, kind, name): what onboarding creates in every app n
     ("rbac.authorization.k8s.io", "RoleBinding", ""),
 }
 
+# What the deployer role never creates but ArgoCD must be allowed to SEE: a project hides every object it does not allow
+# from the app's resource tree, so without these two the Pods vanish, the app lists no running image, and Image Updater
+# skips it ("seems not to be live"). A chart still cannot contain either kind: chart-check.sh in devops-projects refuses them.
+CHILD_KINDS = {("apps", "ReplicaSet"), ("", "Pod")}
+
 problems = []
 
 
@@ -92,9 +97,9 @@ def check_project(project, env, platform_file):
     allowed = {(w.get("group", ""), w["kind"]) for w in spec.get("namespaceResourceWhitelist", [])}
     if ("", "Secret") in allowed:
         problems.append(f"{name}: Secret must not be allowed")
-    want = deployer_kinds(platform_file, problems)
+    want = deployer_kinds(platform_file, problems) | CHILD_KINDS
     if allowed != want:
-        problems.append(f"{name}: namespaceResourceWhitelist differs from the deployer role: extra {sorted(allowed - want)}, missing {sorted(want - allowed)}")
+        problems.append(f"{name}: namespaceResourceWhitelist must be the deployer role's kinds plus ReplicaSet and Pod: extra {sorted(allowed - want)}, missing {sorted(want - allowed)}")
     orphaned = spec.get("orphanedResources", {})
     if not orphaned.get("warn"):
         problems.append(f"{name}: orphanedResources.warn must be true")

@@ -22,6 +22,21 @@ it to "Fixed Issues" with its problem, root cause, fix and regression risk.
 
 ## Fixed Issues
 
+#### Image Updater skipped every ArgoCD app: the project hid the Pods (2026-12-06)
+- **Problem:** after `dreadnought` opted in, a new image was built but Image Updater never committed its tag. The log
+  said `images_considered=0 images_skipped=1`, and at debug level `Image 'zulhardy-lab/dreadnought' seems not to be live
+  in this application, skipping`. `status.summary.images` of `dreadnought-uat` was empty, and its tree in the UI stopped
+  at the Deployment: no ReplicaSet, no Pods. `kube-state-metrics` and `descheduler` listed their images.
+- **Root cause:** the AppProjects `apps-uat` / `apps-prd` allowed only the kinds a chart may deploy. ArgoCD hides every
+  live object its project does not allow, so the ReplicaSet and Pods disappeared from the tree, the app listed no running
+  image, and Image Updater only updates images that are running. The spike used a project without a whitelist, so it
+  worked. (The PR checks cannot see this: it needs a running app.)
+- **Fix:** both projects also allow `ReplicaSet` and `Pod` (an app never deploys them: `chart-check.sh` in
+  `devops-projects` still refuses both kinds). `check-argocd-apps.py` requires exactly the deployer kinds plus these two.
+  Confirmed live first by patching `apps-uat`, then a hard refresh: the image list and the Pods appeared.
+- **Regression risk:** a chart could contain a bare Pod or ReplicaSet if `chart-check.sh` were bypassed; that is no more
+  power than a Deployment's pod template. A project change needs a hard refresh of the app to take effect.
+
 #### Docs named the rebuilt database copy `-3` (2026-12-05)
 - **Problem:** the docs said a copy lost with its worker comes back as a new instance numbered `-3`. In the UAT test
   (k8s01 shut down) the rebuild worked, but the new copy came back as `linux-quiz-pg-1` on k8s02, with a new volume,
