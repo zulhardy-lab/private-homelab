@@ -11,7 +11,7 @@
   128Mi, image pinned by digest, one replica). **Constraints:** upstream's ClusterRoles, NetworkPolicies and metrics
   Service are removed (no cluster-wide role); its Role can read Secrets and ConfigMaps in `argocd` and edit Applications
   there, as upstream designs it. Needs the `platform` approval. `scripts/lib/check-argocd-image-updater.py` (run by
-  `lint.sh`) keeps the limits. The deploy key, branches and ruleset it will use are created by the owner in a later step.
+  `lint.sh`) keeps the limits. The GitHub App (the organisation turns deploy keys off), branches and ruleset it will use are created by the owner in a later step.
 
 - Floating IPs for web traffic: keepalived on k8s01–k8s03 (`keepalived.yml`, run by `homelab.yml` last) holds
   `192.168.0.120` (UAT) and `192.168.0.121` (PRD) on a healthy worker. **Why:** apps were reached at a worker's own
