@@ -7,8 +7,9 @@
 #   - destinations: the in-cluster server, namespaces *-uat (apps-uat) or *-prd (apps-prd) only, never kube-system,
 #     argocd, ...
 #   - no cluster-scoped kinds, no Namespace creation (onboarding makes the namespaces).
-#   - namespaced kinds: exactly what the app deployer role can create (app-platform.yaml, homelab-app-deployer),
-#     and never a Secret. scripts/lib/check-argocd-apps.py keeps the two lists equal (run by lint.sh).
+#   - namespaced kinds: what the app deployer role can create (app-platform.yaml, homelab-app-deployer), never a Secret,
+#     plus ReplicaSet and Pod, which an app never deploys but ArgoCD needs to see (see the comment in the list).
+#     scripts/lib/check-argocd-apps.py keeps this exact (run by lint.sh).
 # OpenBao, app-platform.yaml, app-deployer-rbac.yaml.tmpl and openbao-broker.yaml are NOT managed by ArgoCD.
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
@@ -42,6 +43,12 @@ spec:
       kind: Job
     - group: postgresql.cnpg.io
       kind: Cluster
+    # Not deployed from a chart (chart-check.sh refuses both), but ArgoCD hides every object its project does not allow:
+    # without them the Pods are missing from the app's tree, the app lists no running image, and Image Updater skips it.
+    - group: apps
+      kind: ReplicaSet
+    - group: ""
+      kind: Pod
   # Objects in an app namespace that no Application manages show up as warnings; nothing is deleted. Onboarding
   # creates the three below in every app namespace, so they are not shown as orphans.
   orphanedResources:
@@ -87,6 +94,12 @@ spec:
       kind: Job
     - group: postgresql.cnpg.io
       kind: Cluster
+    # Not deployed from a chart (chart-check.sh refuses both), but ArgoCD hides every object its project does not allow:
+    # without them the Pods are missing from the app's tree, the app lists no running image, and Image Updater skips it.
+    - group: apps
+      kind: ReplicaSet
+    - group: ""
+      kind: Pod
   # Objects in an app namespace that no Application manages show up as warnings; nothing is deleted. Onboarding
   # creates the three below in every app namespace, so they are not shown as orphans.
   orphanedResources:
