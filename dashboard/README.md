@@ -3,6 +3,9 @@
 One page showing the homelab: the VMs, pods, applications, pipeline runs, alerts, a network diagram and a live
 topology. It runs on master01: **<http://192.168.0.110:8080>** (home network only).
 
+The VMs are not a fixed list: the dashboard shows whatever the cluster has, so a worker added later (such as `k8s03`)
+appears by itself with its own colour. CPU, RAM and disk need its `node_exporter` scraped (`monitoring.yml`).
+
 There is **no login**: anyone on your home network can see it, including pod names and application addresses. It only
 reads, and holds no passwords or tokens.
 

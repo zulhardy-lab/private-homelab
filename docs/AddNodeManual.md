@@ -129,7 +129,9 @@ The pipeline uses `inventory/automation.ini` from the repository, which lists on
   next pipeline run of `monitoring.yml` rebuilds it without your node. To bring it back, run step 6 again by hand.
 - `k3s.yml` in the pipeline prints `Old node entries: ['k8s03']. Remove them yourself`. That message is a notice, not
   an error, and it does not remove anything. Ignore it while you keep the node.
-- The dashboard lists the nodes by name in `dashboard/server.py`, so the extra node does not appear there.
+- The dashboard follows the cluster's nodes (what Prometheus scrapes and the cluster reports), so the extra node appears
+  in its totals, graph and topology with its own colour. It is missing from the CPU, RAM and disk figures while Prometheus
+  does not scrape it (see the monitoring point above).
 
 ## Will apps use the new node?
 
