@@ -39,8 +39,23 @@ it to "Fixed Issues" with its problem, root cause, fix and regression risk.
   Roll out one VM at a time, workers first: run `network.yml --limit <vm>`, then restart `k3s-agent` (`k3s` on master01) so
   the policy rules are rebuilt from the current pods, then check the two commands in "Check that it works".
 - **Regression risk:** with netfilter off, Tailscale subnet routing and exit nodes do not work; nothing here uses them.
-  The firewall still accepts `tailscale0` (`homelab_fw`), so tailnet access to the VMs is unchanged. Not yet applied: the
-  setting was chosen from the documented flag and the logs, and is confirmed on the first VM before the others.
+  The firewall still accepts `tailscale0` (`homelab_fw`), so tailnet access to the VMs is unchanged.
+- **Applied and confirmed (2026-12-06):** done by hand, one VM at a time (k8s02, k8s01, k8s03, master01), each with the
+  k3s restart. On every VM `tailscale debug prefs` shows `NetfilterMode` 0, no `ts-input` rule is left, the VM is still
+  on the tailnet, and the k3s log has no `meta sreg` line after the restart. On k8s02 the restart rebuilt the policy
+  rules (41 to 39 `KUBE-NWPLCY` lines), and a connection from `argocd-server` (another node) to Redis on k8s02 went from
+  refused to open before the other VMs were changed. All four nodes stayed `Ready`.
+
+#### An Application deleted by hand was not recreated until the ApplicationSet controller restarted (2026-12-06)
+- **Problem:** after `dreadnought-uat` was deleted in the UI (Background delete), the ApplicationSet did not create it
+  again, even after `argocd.argoproj.io/application-set-refresh=true`. `kubectl get application` said `NotFound`, while
+  the ApplicationSet's status still listed it as Synced and Healthy. Its log showed `created Application` at 06:16:49,
+  updates until 06:21:18, then nothing. `dreadnought-prd`, deleted the same way, came back.
+- **Root cause:** not proven. The controller most likely kept a stale view of the Application (the delete was slow
+  because ArgoCD removes the workloads first) and missed the final delete.
+- **Fix:** `kubectl -n argocd rollout restart deploy/argocd-applicationset-controller`; the Application came back at once.
+  Written down in `docs/ARGOCD.md` ("Deleting an Application by hand"). No config change.
+- **Regression risk:** none; documentation only. The restart touches no Application or workload.
 
 #### Image Updater skipped every ArgoCD app: the project hid the Pods (2026-12-06)
 - **Problem:** after `dreadnought` opted in, a new image was built but Image Updater never committed its tag. The log
