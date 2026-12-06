@@ -3,7 +3,9 @@
 # files (k3s.yml, monitoring.yml), so nothing running changes because of this playbook.
 #   - files/k8s/argocd.yaml          pinned upstream install (version, checksum and edits: header of that file)
 #   - files/k8s/argocd-platform.yaml the AppProject and the ApplicationSet that creates the two Applications
-#   - files/k8s/argocd-image-updater.yaml  pinned ArgoCD Image Updater (writes new image tags to Git; idle until an ImageUpdater exists)
+#   - files/k8s/argocd-image-updater.yaml  pinned ArgoCD Image Updater (writes new image tags to Git)
+#   - files/k8s/argocd-apps.yaml     the AppProject and ApplicationSet for apps that opt in (Phase 2: apps)
+#   - files/k8s/argocd-image-updater-apps.yaml  the two ImageUpdater resources (UAT and PRD)
 # Applied with --server-side: the ApplicationSet CRD is too large for client-side apply (annotation size limit).
 # Server-side apply reports every object as applied whether it changed or not, so these tasks never report
 # "changed"; they are safe to repeat.
@@ -32,6 +34,8 @@
         - argocd.yaml
         - argocd-platform.yaml
         - argocd-image-updater.yaml
+        - argocd-apps.yaml
+        - argocd-image-updater-apps.yaml
 
     - name: Apply ArgoCD
       ansible.builtin.command: >-
@@ -88,6 +92,23 @@
       ansible.builtin.command: k3s kubectl -n argocd get application kube-state-metrics descheduler
       register: argocd_apps
       until: argocd_apps.rc == 0
+      retries: 12
+      delay: 5
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Apply the apps project, the apps ApplicationSet and the Image Updater resources
+      ansible.builtin.command: >-
+        k3s kubectl apply --server-side --force-conflicts --field-manager={{ argocd_field_manager }}
+        -f /etc/homelab/argocd-apps.yaml -f /etc/homelab/argocd-image-updater-apps.yaml
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Wait until the apps projects, ApplicationSet and ImageUpdaters exist
+      ansible.builtin.command: >-
+        k3s kubectl -n argocd get appproject/apps-uat appproject/apps-prd applicationset/apps imageupdater/apps-uat imageupdater/apps-prd
+      register: argocd_apps_objects
+      until: argocd_apps_objects.rc == 0
       retries: 12
       delay: 5
       changed_when: false
