@@ -30,10 +30,12 @@ and the onboarding mechanism that other repos (`devops-projects`,
   `K8s02` (.112 — Node02). No Docker on any VM. All VMs are on Debian 13.8.0
 - K8s01 and K8s02 are a cluster hosting both UAT and PRD namespaces
 - Each app should have a minimum of 2 pods.
-- ArgoCD (namespace `argocd`, `ansible/playbooks/argocd.yml`) only **observes** `kube-state-metrics` and
-  `descheduler`, with manual sync (`docs/ARGOCD.md`). Ansible still applies both files; do not give ArgoCD auto-sync
-  for a file without removing its Ansible apply task, and keep OpenBao, `app-platform.yaml` and the RBAC bootstrap
-  files out of ArgoCD.
+- ArgoCD (namespace `argocd`, `ansible/playbooks/argocd.yml`, `docs/ARGOCD.md`): the platform files `kube-state-metrics` and
+  `descheduler` are only **observed**, with manual sync; Ansible still applies both, so do not give ArgoCD auto-sync for a
+  file without removing its Ansible apply task. Apps from `devops-projects` that opt in (`apps/<app>/argocd.yaml`) are
+  deployed by ArgoCD (Phase 2: project `apps`, ApplicationSet `apps`, Image Updater, account `approver`); the project must
+  stay limited to the app deployer's kinds in `*-uat` / `*-prd`, never a Secret. Keep OpenBao, `app-platform.yaml` and the
+  RBAC bootstrap files out of ArgoCD.
 - OpenBao GitHub-login roles (set up by
   `scripts/bootstrap-automation.sh`; there are no Ansible roles, only
   playbooks in `ansible/playbooks/`): `platform` (accepts only

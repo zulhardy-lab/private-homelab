@@ -14,6 +14,7 @@ approval. Design: [`docs/superpowers/specs/2026-12-04-argocd-design.md`](superpo
 - [Open the UI](#open-the-ui)
 - [Words you'll see](#words-youll-see)
 - [Drift test](#drift-test)
+- [Phase 2: apps](#phase-2-apps)
 - [Taking it away](#taking-it-away)
 - [Open decisions for later phases](#open-decisions-for-later-phases)
 
@@ -55,7 +56,7 @@ the later change that turns on auto-sync.
 
 **Not managed by ArgoCD, on purpose:** OpenBao, `app-platform.yaml`, `app-deployer-rbac.yaml.tmpl` and
 `openbao-broker.yaml`. They bootstrap the access the pipeline uses; a wrong sync there could lock out the pipeline that
-would repair it. Application deployments (`devops-projects`) are not touched either.
+would repair it. Application deployments (`devops-projects`) are Phase 2, below: only apps that opt in.
 
 **Nothing deletes workloads.** The Applications have no deletion finalizer, and the ApplicationSet has
 `preserveResourcesOnDeletion`. Deleting an Application, the ApplicationSet or ArgoCD itself leaves the pods running.
@@ -111,6 +112,68 @@ Self-heal is shown later, when it is switched on: the same step 1 should then be
 
 **Result:** not run yet.
 
+## Phase 2: apps
+
+Apps in `devops-projects` can now be deployed by ArgoCD instead of the `apps` workflow. Each app picks one method;
+push (the workflow's `kubectl apply`) stays the default. Design: `docs/superpowers/specs/2026-12-06-argocd-coexisting-deploy-design.md`;
+steps for a new app: `devops-projects` → `docs/agent-rules/apps-on-argocd-rules.md`.
+
+**Nothing is switched on by this phase.** An app opts in with `apps/<app>/argocd.yaml` in `devops-projects`
+(a later change there). Until one exists, the ApplicationSet creates no Application.
+
+| Object | File | What it does |
+|---|---|---|
+| AppProject `apps` | [`argocd-apps.yaml`](../ansible/files/k8s/argocd-apps.yaml) | The only limit on an app: sources are the `devops-projects` chart and the `devops-projects-env` repo; destinations are namespaces `*-uat` and `*-prd` only; no cluster-wide kinds; the namespaced kinds are exactly what the app deployer role can create; **never a Secret** |
+| ApplicationSet `apps` | same file | One Application per `apps/*/argocd.yaml` per environment: `<app>-uat` and `<app>-prd` |
+| ImageUpdater `apps-uat`, `apps-prd` | [`argocd-image-updater-apps.yaml`](../ansible/files/k8s/argocd-image-updater-apps.yaml) | Tells Image Updater to watch the `*-uat` / `*-prd` Applications. Its settings are annotations on each Application, set by the ApplicationSet |
+| Account `approver` | [`argocd.yaml`](../ansible/files/k8s/argocd.yaml) (`argocd-cm`, `argocd-rbac-cm`) | Login only (no API key). May view every app and press **Sync** on `*-prd` apps; nothing else. Sync is also what **History and Rollback** does |
+
+**How a new image reaches the cluster**
+
+```text
+merge to main in devops-projects -> GitHub Actions: test, scan, build, push ghcr.io/zulhardy-lab/<app>:sha-<commit>
+Image Updater (every ~2 min) sees the newer tag
+   -> commits it to devops-projects-env:  uat/<app>/image.yaml   -> <app>-uat syncs by itself (auto-sync + self-heal)
+   -> commits it to devops-projects-env:  prd/<app>/image.yaml   -> <app>-prd shows OutOfSync and a diff
+a person presses Sync on <app>-prd as "approver"                 -> PRD runs the new image
+```
+
+- **Two repositories on purpose.** Each Application has two sources: the chart from `devops-projects` (`main`) and the
+  image tag from `devops-projects-env` (`main`). ArgoCD refuses a chart and its values from two revisions of the *same*
+  repository (found in the spike below), so the tags cannot live on a branch of `devops-projects`.
+- **UAT** syncs by itself and heals drift. **PRD** has no automated sync. **Prune is off everywhere**: ArgoCD never
+  deletes an object a chart stops listing. No finalizer and `preserveResourcesOnDeletion`: deleting an Application or the
+  ApplicationSet keeps the workloads.
+- **PRD gets the newest build**, which is not always the one UAT ran if several merges follow each other: compare the
+  tag in the PRD diff with UAT's before pressing Sync.
+- **Rollback.** PRD: History and Rollback (instant; the config repo still has the new tag, so make Git agree by reverting
+  the tag commit). UAT: auto-sync is on, so the button is off; revert in Git.
+- **First sync of a new app.** Its `<env>/<app>/image.yaml` must exist in `devops-projects-env` (seed it by hand), and its
+  namespaces must exist (onboarding makes them; the sync retries until they do).
+
+**Credentials** (all created by the owner by hand; none in Git)
+
+| What | Where | Scope |
+|---|---|---|
+| GitHub App `argocd-image-updater-homelab` | Secret `argocd/git-creds` (`githubAppID`, `githubAppInstallationID`, `githubAppPrivateKey`) | Contents read/write, installed **only on `devops-projects-env`**: it cannot write to `devops-projects`. A ruleset there requires pull requests for everyone except the App and admins. Its tokens last 1 hour; only the private key is long-lived: rotate it yearly (generate a new key in the App's settings, replace the Secret, delete the old key). The organisation disables deploy keys, which is why it is an App |
+| `approver` password | The owner's password manager | `argocd account update-password --account approver`, logged in as `admin` |
+| GHCR | none | The packages are public; Image Updater reads them without a credential |
+
+**Spike result (2026-12-06, Image Updater v1.5.1, ArgoCD v3.6.4).** (1) The first layout, chart from `main` and tags on a
+branch of the same repository, is refused by ArgoCD: *cannot reference a different revision of the same repository*.
+(2) With the tags in `devops-projects-env`, Image Updater committed the newest tag to its `main` through the GitHub App,
+only to the one file, writing `image: <repo>:<tag>` as one string (`app.helm.image-spec: image`). (3) One `ImageUpdater`
+per environment with `useAnnotations: true` is enough: the image name and the file to write come from annotations on the
+Application, so a new app needs no change here. (4) Image Updater did not add any Helm override to the Application.
+Not tested: whether it creates a missing `image.yaml` (seed it).
+
+**Check after applying**
+
+```bash
+kubectl -n argocd get appproject apps; kubectl -n argocd get applicationset apps; kubectl -n argocd get imageupdater
+kubectl -n argocd get applications   # still only kube-state-metrics and descheduler until an app opts in
+```
+
 ## Taking it away
 
 ```bash
@@ -124,14 +187,16 @@ kubectl delete -f ansible/files/k8s/argocd.yaml
 
 ## Open decisions for later phases
 
-- **Approval.** Today a merge to `main` that changes the platform waits for the `platform` approval. With auto-sync,
-  ArgoCD would apply a merged change on its own, without that step. Decide how to keep an approval (manual sync for
-  anything touching RBAC, or only auto-sync for low-risk manifests) before turning auto-sync on.
+- **Approval.** For the platform files, a merge to `main` still waits for the `platform` approval, and ArgoCD only
+  observes them. For apps the approval is **a person pressing Sync as `approver`** (PRD); UAT syncs by itself. A shared
+  login leaves no per-person record: SSO and per-person accounts are still open.
 - **This repo's pipeline.** OpenBao's GitHub-login roles were set up for `homelab-V2` (bound to its repository ID).
   The scripts now name `private-homelab`, but `private-homelab` cannot deploy until `scripts/bootstrap-automation.sh` is
   re-run for it on master01 (docs/BOOTSTRAP.md). Until then the playbook is run by hand from master01.
 - **Private again?** The repo is public, so ArgoCD needs no credential. If it becomes private, ArgoCD needs a read-only
   deploy key for it, as a Secret created by hand (never in Git), and the source URLs change to SSH.
 - **Who writes.** When auto-sync is on for a file, remove its Ansible apply task so ArgoCD is the only writer.
-- **Apps.** Moving application deployments from `devops-projects` to GitOps is a separate project.
+- **Apps.** Done as Phase 2 for apps that opt in (`dreadnought` first). Still open: notifications on OutOfSync/Degraded,
+  Argo Rollouts, External Secrets with OpenBao (so an ArgoCD app can have its own Secret), a read-only ArgoCD account for
+  CI, moving the other apps.
 - **Self-management.** ArgoCD managing its own install (app-of-apps) comes after the above.
