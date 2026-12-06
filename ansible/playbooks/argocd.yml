@@ -3,6 +3,7 @@
 # files (k3s.yml, monitoring.yml), so nothing running changes because of this playbook.
 #   - files/k8s/argocd.yaml          pinned upstream install (version, checksum and edits: header of that file)
 #   - files/k8s/argocd-platform.yaml the AppProject and the ApplicationSet that creates the two Applications
+#   - files/k8s/argocd-image-updater.yaml  pinned ArgoCD Image Updater (writes new image tags to Git; idle until an ImageUpdater exists)
 # Applied with --server-side: the ApplicationSet CRD is too large for client-side apply (annotation size limit).
 # Server-side apply reports every object as applied whether it changed or not, so these tasks never report
 # "changed"; they are safe to repeat.
@@ -30,6 +31,7 @@
       loop:
         - argocd.yaml
         - argocd-platform.yaml
+        - argocd-image-updater.yaml
 
     - name: Apply ArgoCD
       ansible.builtin.command: >-
@@ -55,6 +57,25 @@
         - deployment/argocd-server
         - deployment/argocd-applicationset-controller
         - statefulset/argocd-application-controller
+
+    - name: Apply ArgoCD Image Updater
+      ansible.builtin.command: >-
+        k3s kubectl apply --server-side --force-conflicts --field-manager={{ argocd_field_manager }}
+        -f /etc/homelab/argocd-image-updater.yaml
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Wait until Image Updater is ready
+      ansible.builtin.command: >-
+        k3s kubectl wait --for=condition=Established --timeout=120s crd/imageupdaters.argocd-image-updater.argoproj.io
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Wait for the Image Updater controller
+      ansible.builtin.command: k3s kubectl -n argocd rollout status deployment/argocd-image-updater-controller --timeout=300s
+      changed_when: false
+      when: not ansible_check_mode
+
 
     - name: Apply the platform project and ApplicationSet
       ansible.builtin.command: >-

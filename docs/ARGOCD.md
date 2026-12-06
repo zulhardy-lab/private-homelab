@@ -27,6 +27,7 @@ approval. Design: [`docs/superpowers/specs/2026-12-04-argocd-design.md`](superpo
 | Pods | `argocd-server` ×2 and `argocd-repo-server` ×2 (spread over the workers), `argocd-application-controller` ×1, `argocd-applicationset-controller` ×1, `argocd-redis` ×1 |
 | Left out | Dex (single sign-on) and the notifications controller. Nothing here uses them and they cost memory |
 | Memory | Limits: server 256 Mi, repo-server 512 Mi, controller 512 Mi, ApplicationSet controller 256 Mi, Redis 128 Mi (requests are much lower). No CPU limits |
+| Image Updater | v1.5.1 (`argocd-image-updater.yaml`, downloaded 2026-12-06, SHA-256 `95a227049bd5e1e4968675294fdcf51ec42e97d309a76dc2e81bfc24b0e95708`), image pinned by digest. One pod; requests 20m / 48Mi, memory limit 128Mi. **Idle for now:** no `ImageUpdater` resource exists, so it watches and writes nothing. No ClusterRole (it reads the `argocd` namespace only). Edits to upstream: header of that file. Watch for `OOMKilled` once the first `ImageUpdater` is added |
 | Edits to upstream | Listed at the top of [`argocd.yaml`](../ansible/files/k8s/argocd.yaml). Nothing else was changed |
 
 The controller, the ApplicationSet controller and the server can read the whole cluster, as upstream designs them.
