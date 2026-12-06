@@ -4,15 +4,15 @@
 
 ### Added
 
-- ArgoCD Phase 2, apps: the AppProject `apps`, the ApplicationSet `apps`, two `ImageUpdater` resources and the account
+- ArgoCD Phase 2, apps: the AppProjects `apps-uat` and `apps-prd`, the ApplicationSet `apps`, two `ImageUpdater` resources and the account
   `approver` (`argocd-apps.yaml`, `argocd-image-updater-apps.yaml`, `argocd.yaml`). **Why:** apps from `devops-projects` can
   opt in (`apps/<app>/argocd.yaml`) to be deployed by ArgoCD while the others keep the push pipeline (design:
   `docs/superpowers/specs/2026-12-06-argocd-coexisting-deploy-design.md`). **Behavior:** nothing is switched on: no app has
   opted in, so no Application is created. After an opt-in, UAT syncs by itself and PRD waits for a person to press Sync
   as `approver`; Image Updater writes new image tags to the new repo `devops-projects-env` (a separate repository, because
-  ArgoCD refuses a chart and its values from two revisions of one). Prune is off and no finalizer is used, so nothing is
-  deleted. **Constraints:** the project allows exactly the app deployer role's kinds in `*-uat` / `*-prd` and never a
-  Secret; the `approver` can view apps and Sync PRD only, no API key; needs the platform approval and, by hand, the
+  ArgoCD refuses a chart and its values from two revisions of one). Automated UAT never prunes, no finalizer is used, and the
+  `approver` must not tick Prune, Force or Replace on a PRD sync (`docs/ARGOCD.md`). **Constraints:** the projects allow exactly the app deployer role's kinds, in `*-uat` (`apps-uat`) or `*-prd`
+  (`apps-prd`) only, and never a Secret; the `approver` can view apps and Sync PRD only, no API key; needs the platform approval and, by hand, the
   GitHub App Secret `argocd/git-creds` and the `approver` password. Checked by `check-argocd-apps.py` and
   `check-argocd-rbac.py` in `lint.sh`. Docs: `docs/ARGOCD.md`, "Phase 2: apps".
 

@@ -1,8 +1,11 @@
 # What ArgoCD may deploy for apps (docs/ARGOCD.md, "Phase 2: apps"). Applied by ansible/playbooks/argocd.yml.
 # Apps opt in with apps/<app>/argocd.yaml in devops-projects; the ApplicationSet below then creates <app>-uat and
-# <app>-prd. The ArgoCD controller can write to the whole cluster, so this project is the only limit on an app:
+# <app>-prd. The ArgoCD controller can write to the whole cluster, so the two projects are the only limit on an app:
+#   - two projects, apps-uat and apps-prd, so that "the approver may sync PRD" is a rule about a project, not about
+#     how an Application happens to be named (argocd-cm RBAC: apps-prd/*).
 #   - sources: the devops-projects chart and the devops-projects-env repo (image tags), both public (no credential).
-#   - destinations: the in-cluster server, namespaces *-uat and *-prd only (not kube-system, argocd, ...).
+#   - destinations: the in-cluster server, namespaces *-uat (apps-uat) or *-prd (apps-prd) only, never kube-system,
+#     argocd, ...
 #   - no cluster-scoped kinds, no Namespace creation (onboarding makes the namespaces).
 #   - namespaced kinds: exactly what the app deployer role can create (app-platform.yaml, homelab-app-deployer),
 #     and never a Secret. scripts/lib/check-argocd-apps.py keeps the two lists equal (run by lint.sh).
@@ -10,16 +13,59 @@
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
-  name: apps
+  name: apps-uat
   namespace: argocd
 spec:
-  description: Apps from devops-projects that opt in to ArgoCD (app namespaces only, no Secrets)
+  description: Apps from devops-projects that opt in to ArgoCD, UAT only (app namespaces only, no Secrets)
   sourceRepos:
     - https://github.com/zulhardy-lab/devops-projects.git
     - https://github.com/zulhardy-lab/devops-projects-env.git
   destinations:
     - server: https://kubernetes.default.svc
       namespace: "*-uat"
+  namespaceResourceWhitelist:
+    - group: apps
+      kind: Deployment
+    - group: apps
+      kind: StatefulSet
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: ConfigMap
+    - group: ""
+      kind: PersistentVolumeClaim
+    - group: networking.k8s.io
+      kind: Ingress
+    - group: autoscaling
+      kind: HorizontalPodAutoscaler
+    - group: batch
+      kind: Job
+    - group: postgresql.cnpg.io
+      kind: Cluster
+  # Objects in an app namespace that no Application manages show up as warnings; nothing is deleted. Onboarding
+  # creates the three below in every app namespace, so they are not shown as orphans.
+  orphanedResources:
+    warn: true
+    ignore:
+      - group: ""
+        kind: ConfigMap
+        name: kube-root-ca.crt
+      - group: ""
+        kind: ServiceAccount
+      - group: rbac.authorization.k8s.io
+        kind: RoleBinding
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: apps-prd
+  namespace: argocd
+spec:
+  description: Apps from devops-projects that opt in to ArgoCD, PRD only (app namespaces only, no Secrets)
+  sourceRepos:
+    - https://github.com/zulhardy-lab/devops-projects.git
+    - https://github.com/zulhardy-lab/devops-projects-env.git
+  destinations:
     - server: https://kubernetes.default.svc
       namespace: "*-prd"
   namespaceResourceWhitelist:
@@ -41,9 +87,18 @@ spec:
       kind: Job
     - group: postgresql.cnpg.io
       kind: Cluster
-  # Objects in an app namespace that no Application manages show up as warnings; nothing is deleted.
+  # Objects in an app namespace that no Application manages show up as warnings; nothing is deleted. Onboarding
+  # creates the three below in every app namespace, so they are not shown as orphans.
   orphanedResources:
     warn: true
+    ignore:
+      - group: ""
+        kind: ConfigMap
+        name: kube-root-ca.crt
+      - group: ""
+        kind: ServiceAccount
+      - group: rbac.authorization.k8s.io
+        kind: RoleBinding
 ---
 # One Application per app folder with apps/<app>/argocd.yaml on main, per environment: <app>-uat and <app>-prd,
 # in the namespace of the same name (made by onboarding, so CreateNamespace is off and a first sync retries).
@@ -51,10 +106,13 @@ spec:
 #     <env>/<app>/image.yaml). They are different repositories on purpose: ArgoCD refuses one repository at two
 #     revisions. The ingress host is set here like scripts/lib/envs.sh does for the push pipeline.
 #   - UAT syncs by itself and heals drift; PRD has no automated sync: a person presses Sync (account "approver").
-#     Prune is off everywhere: ArgoCD never deletes anything an app's chart stops listing.
+#     Automated UAT never prunes. On a manual PRD sync the person must not tick Prune, Force or Replace in the sync
+#     dialog (docs/ARGOCD.md); a chart also marks its objects with the annotation
+#     argocd.argoproj.io/sync-options: Prune=false, which keeps even a ticked Prune from deleting them.
 #   - No finalizer, and preserveResourcesOnDeletion: deleting an Application or this ApplicationSet keeps the workloads.
-#   - The Application name comes from the folder (path.basename), not from the file's content, so a wrong app name inside
-#     argocd.yaml cannot point at another app's chart. The file only has to exist and be valid YAML.
+#   - The Application name comes from the folder (path.basename), not from the file's content, so a wrong app name
+#     inside argocd.yaml cannot point at another app's chart. The file only has to exist and be valid YAML here; the
+#     devops-projects checks require it to say exactly "app: <folder>".
 #   - The annotations tell Image Updater (two ImageUpdater resources, argocd-image-updater-apps.yaml) which image to
 #     watch and which file in the env repo to write. Tested in a spike on 2026-12-06 (docs/ARGOCD.md).
 apiVersion: argoproj.io/v1alpha1
@@ -94,7 +152,7 @@ spec:
         argocd-image-updater.argoproj.io/git-branch: "main"
         argocd-image-updater.argoproj.io/write-back-target: "helmvalues:/{{.env}}/{{.path.basename}}/image.yaml"
     spec:
-      project: apps
+      project: apps-{{.env}}
       sources:
         - repoURL: https://github.com/zulhardy-lab/devops-projects.git
           targetRevision: main

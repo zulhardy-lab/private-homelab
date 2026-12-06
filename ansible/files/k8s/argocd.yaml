@@ -34463,6 +34463,9 @@ subjects:
 ---
 apiVersion: v1
 data:
+  # The person who presses Sync on PRD apps (docs/ARGOCD.md, "Phase 2: apps"). Login only: no API key. The password is
+  # set by hand (argocd account update-password), never in Git.
+  accounts.approver: login
   application.resourceTrackingMethod: annotation
   resource.customizations.ignoreResourceUpdates.ConfigMap: |
     jqPathExpressions:
@@ -34566,10 +34569,6 @@ metadata:
     app.kubernetes.io/name: argocd-cm
     app.kubernetes.io/part-of: argocd
   name: argocd-cm
-data:
-  # The person who presses Sync on PRD apps (docs/ARGOCD.md, "Phase 2: apps"). Login only: no API key. The password is
-  # set by hand (argocd account update-password), never in Git.
-  accounts.approver: login
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -34601,11 +34600,12 @@ metadata:
   name: argocd-rbac-cm
 data:
   # policy.default stays empty: nobody gets anything that is not listed here, apart from the built-in admin account.
-  # approver: look at every app, press Sync on the PRD apps only (Sync is also what History and Rollback does).
+  # approver: look at the apps in the two app projects, press Sync on the PRD project (apps-prd) only. Sync is also
+  # what History and Rollback does. Keyed on the project, not on an Application's name.
   # No delete, override, create, update, clusters, repositories or exec. scripts/lib/check-argocd-rbac.py checks this.
   policy.csv: |
-    p, role:approver, applications, get, apps/*, allow
-    p, role:approver, applications, sync, apps/*-prd, allow
+    p, role:approver, applications, get, apps-*/*, allow
+    p, role:approver, applications, sync, apps-prd/*, allow
     g, approver, role:approver
 ---
 apiVersion: v1

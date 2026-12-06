@@ -1,6 +1,6 @@
 # Deploy apps by GitHub Actions or by ArgoCD, side by side (design)
 
-Date: 2026-12-06. Status: **approved by the owner on 2026-12-06.** Step 1 (chart + Helm-aware scripts) is merged and deployed (devops-projects PR #46); steps 2 and 3 are not built yet. Step 2 plan: private-homelab `docs/superpowers/plans/2026-12-06-argocd-apps.md`.
+Date: 2026-12-06. Status: **approved by the owner on 2026-12-06.** Step 1 (chart + Helm-aware scripts) is merged and deployed (PR #46); steps 2 and 3 are not built yet. Step 2 plan: private-homelab `docs/superpowers/plans/2026-12-06-argocd-apps.md`.
 
 ## Intent and why
 
@@ -68,10 +68,15 @@ in Git too (in its `apps/<app>/chart/` folder). GitHub does not deploy, promote 
 
 How the new image tag gets into ArgoCD (owner chose option 1 on 2026-12-06):
 
-1. **Image Updater, Git write-back (chosen).** Tags change as commits on `env/*` branches: Git stays the record, and
-   ArgoCD history matches Git. Costs one deploy key and a new component.
+1. **Image Updater, Git write-back (chosen).** Tags change as commits in a separate config repo, `zulhardy-lab/devops-projects-env`: Git stays the record, and
+   ArgoCD history matches Git. Costs one Git credential (a GitHub App), a new component and one small repo.
 2. Image Updater, in-cluster only: no Git credential, but Git no longer says which image runs. Fallback if (1)
    cannot work with our Application layout (see *Spike*).
+
+**Design change after the spike (2026-12-06).** The first layout kept the tags on `env/uat` / `env/prd` branches of
+`devops-projects` itself, next to the chart on `main`. ArgoCD refuses that: an Application may not take the chart from
+one revision of a repository and `$values` from another revision of the same repository (`cannot reference a different
+revision of the same repository`). So the tags moved to the separate config repo. The chart stays in `devops-projects`.
 3. CI commits the tag from a workflow: needs GitHub approval jobs, i.e. GitHub deploying. Rejected by the owner's
    wish that GitHub only hold the code. (A bot PR to `main` cannot work either: PRs opened with the workflow's token
    don't run the required checks.)
@@ -111,25 +116,28 @@ and a check that an ArgoCD chart contains no `Secret`.
 ```
 merge to main -> test, scan, build, push ghcr.io/zulhardy-lab/<app>:sha-<commit>   (GitHub Actions, as today)
                  Image Updater (in the cluster) sees the new tag in GHCR
-                   -> commits it to env/uat  (image.yaml for that app)   -> <app>-uat auto-syncs
-                   -> commits it to env/prd                              -> <app>-prd shows OutOfSync + diff
+                   -> commits it to devops-projects-env  (uat/<app>/image.yaml)   -> <app>-uat auto-syncs
+                   -> commits it to devops-projects-env  (prd/<app>/image.yaml)   -> <app>-prd shows OutOfSync + diff
                  owner presses Sync on <app>-prd (ArgoCD)                 -> PRD updated
 ```
 
-*[call]* Each Application has two sources: the **chart** from `main` (`apps/<app>/chart`) and the **image values**
-from branch `env/<env>` (a `ref: values` source, file `apps/<app>/image.yaml`). So a chart change on `main` also
-shows up in both environments, and PRD still waits for Sync. The `env/*` branches hold nothing but image tags.
+*[call]* Each Application has two sources: the **chart** from `devops-projects` `main` (`apps/<app>/chart`) and the
+**image values** from `devops-projects-env` `main` (a `ref: values` source, file `<env>/<app>/image.yaml`). So a chart
+change on `main` also shows up in both environments, and PRD still waits for Sync. The config repo holds nothing but
+image tags (public, so ArgoCD reads it with no credential).
 
 *[call]* Image Updater watches `^sha-[0-9a-f]{40}$` tags, strategy `newest-build`. **PRD is offered the newest build,
 which is not always the one UAT ran** if several merges happen in a row; the reviewer compares the PRD diff's tag with
 the one UAT runs before pressing Sync.
 
-*Spike first (step 2 below):* whether the chosen Image Updater version can write back to a separate `ref` source of a
-multi-source Application. If not, fall back to option 2, and ask the owner again before building it.
+*Spike (step 2 below):* round 1 found the same-repository rule above. Round 2 checks, with the config repo, that Image
+Updater writes the tag through the GitHub App, that the image arrives as one string (`helm.spec`), and whether its
+settings can be given once for all apps (`useAnnotations`, set from `argocd.yaml` by the ApplicationSet) or need an
+entry per app. If write-back does not work, fall back to option 2, and ask the owner again before building it.
 
 ### 4. ArgoCD side (private-homelab, separate PRs)
 
-- AppProject **`apps`**: source `https://github.com/zulhardy-lab/devops-projects.git` only; destinations
+- AppProject **`apps`** (built as two projects, `apps-uat` and `apps-prd`, with the same content except the destination namespace; see `docs/ARGOCD.md`): sources `https://github.com/zulhardy-lab/devops-projects.git` and `https://github.com/zulhardy-lab/devops-projects-env.git` only; destinations
   `*-uat` / `*-prd` on the in-cluster server only; **no cluster-scoped kinds**; namespaced kinds limited to what the
   deployers can create today (copy from `app-platform.yaml`); `Secret` refused. Optional sync window on PRD.
 - ApplicationSet **`apps`**: Git *files* generator over `main`, `apps/*/argocd.yaml`, crossed with `[uat, prd]`,
@@ -137,7 +145,7 @@ multi-source Application. If not, fall back to option 2, and ask the owner again
   `automated` + `selfHeal`, `retry`. **PRD: no `automated` block (manual sync).** `prune: false` everywhere.
   `ignoreDifferences` for API defaults as needed. The CNPG and onboarding admission policies still apply.
 - **Image Updater**, pinned by digest like ArgoCD, in `argocd`, small memory limits, reading GHCR (public: no
-  credential) and writing to `env/*` through a Git credential (below).
+  credential) and writing to the config repo through a Git credential (below).
 - **Accounts and roles** *(authentication / authorization change, needs approval)*: a local account `approver`
   whose role may only `get` and `sync` (and `action`/rollback) on `apps/*-prd`, plus the existing `admin` for
   platform work. The password is set by hand. Anonymous and everything else stay read-only or off.
@@ -148,7 +156,7 @@ multi-source Application. If not, fall back to option 2, and ask the owner again
 
 | What | Used by | Scope | Where it lives |
 |---|---|---|---|
-| Deploy key (SSH, write) for `devops-projects` | Image Updater | Repo-wide by GitHub's design, so **limited by a ruleset**: only this key may push `env/*`; it is not allowed on `main`, so it cannot change code or charts | Secret `argocd/git-creds`, created with `kubectl`; rotate yearly |
+| GitHub App (installed **only on `devops-projects-env`**; permission `Contents: read and write`) | Image Updater | It can write only to the config repo, never to `devops-projects`: it cannot change code, charts or workflows. A ruleset on the config repo's `main` requires pull requests for everyone except this App and admins. Its tokens last one hour; only its private key is long-lived | Secret `argocd/git-creds` (`githubAppID`, `githubAppInstallationID`, `githubAppPrivateKey`), created with `kubectl`; rotate the key yearly |
 | `approver` password | The owner | ArgoCD role above | The owner's password manager |
 | GHCR pull token | Image Updater | **Only if** the package is private. Pods already pull the images without a pull secret, so it is probably public: checked at build time | n/a if public |
 
@@ -170,9 +178,9 @@ with Git write-back, sync `retry`, `ignoreDifferences`, RBAC with a restricted a
 
 ### 8. Rollback
 
-- **PRD, in ArgoCD (History and Rollback):** instant, changes the cluster only. `env/prd` still has the new tag, so
+- **PRD, in ArgoCD (History and Rollback):** instant, changes the cluster only. the config repo's `prd/<app>/image.yaml` still has the new tag, so
   the Application shows OutOfSync and a Sync would redeploy it. Make Git agree next.
-- **Durable, in Git:** revert the commit on `env/prd` (or `env/uat`), or pin the tag by committing the older one.
+- **Durable, in Git:** revert the commit in the config repo (`prd/<app>/image.yaml` or `uat/<app>/image.yaml`), or pin the tag by committing the older one.
   Image Updater would move it forward again on the next new build, so for a bad *build* revert the code on `main`.
 - **UAT:** auto-sync is on, so the rollback button is unavailable; use the Git way.
 - **Whole app:** delete `argocd.yaml` to return to push.
@@ -182,17 +190,17 @@ with Git write-back, sync `retry`, `ignoreDifferences`, RBAC with a restricted a
 1. **devops-projects:** `dreadnought` becomes a chart; push renders it; `changed-apps.sh`, tests and PR checks learn
    `chart/`. Nothing is on ArgoCD yet. *Verify:* the render equals what is deployed today (diff) and the push deploy
    to UAT and PRD behaves as before.
-2. **private-homelab:** **spike** (Image Updater write-back with a multi-source Application, in a throwaway
+2. **private-homelab:** **spike** (Image Updater write-back to the config repo with a two-source Application, in a throwaway
    Application), then AppProject, ApplicationSet, Image Updater, the `approver` account, docs. The owner creates the
-   `env/*` branches, the ruleset and the deploy key. *Verify:* no Application appears yet (no `argocd.yaml`); the
-   project refuses a `Secret` and a `kube-system` destination in a dry run; the key can push `env/uat` and cannot push
-   `main`.
+   config repo, its ruleset and the GitHub App. *Verify:* no Application appears yet (no `argocd.yaml`); the
+   project refuses a `Secret` and a `kube-system` destination in a dry run; the App is installed on the config repo only
+   (not on `devops-projects`).
 3. **devops-projects:** `apps/dreadnought/argocd.yaml`, `deployable-by` in `changed-apps.sh` and `apps.yml`, README
    section "Deploying with ArgoCD", changelog.
 
 ## Success criteria
 
-1. Merging a change to `dreadnought`'s app: after the build, a commit on `env/uat` appears by itself and
+1. Merging a change to `dreadnought`'s app: after the build, a commit in the config repo (`uat/dreadnought/image.yaml`) appears by itself and
    `dreadnought-uat` becomes Synced/Healthy on the new image; the push jobs skip the app.
 2. `dreadnought-prd` shows OutOfSync with the new image in the diff and **does not change** until `approver` presses
    Sync; then it runs the image.
@@ -201,16 +209,16 @@ with Git write-back, sync `retry`, `ignoreDifferences`, RBAC with a restricted a
 4. History and Rollback on `dreadnought-prd` returns it to the previous image.
 5. Deleting `argocd.yaml` returns the app to push with no manifest change and no restart.
 6. `hpa-demo`, `linux-quiz` and `profile-page` behave exactly as before.
-7. The deploy key cannot push to `main`; no secret value is in Git; `apps.yml` has no new secret.
+7. The GitHub App is not installed on `devops-projects`, so it cannot push there; no secret value is in Git; `apps.yml` has no new secret.
 
 ## Risks and limits
 
 - **Memory.** Image Updater is one more pod on 2 GB workers. Before step 2, the owner provides `kubectl top nodes`
   and the node allocation, and the sum must still fit with one worker lost (as `apps-with-db-ha-rules.md` requires).
 - **Single ArgoCD controller / Redis.** A node loss pauses syncs about a minute; running apps are unaffected.
-- **The deploy key is repo-wide at GitHub's level.** Only the ruleset keeps it off `main`: verify it in step 2 and
-  after any ruleset edit. Rotate it.
-- **Shared `approver` login, no SSO.** A Sync leaves no per-person record. Git (the `env/prd` commit) records what
+- **The GitHub App can write to the whole config repo at GitHub's level.** That is why it is installed there only, and
+  not on `devops-projects`: verify the installation in step 2 and after any change. Rotate its private key.
+- **Shared `approver` login, no SSO.** A Sync leaves no per-person record. Git (the config repo's `prd` commit) records what
   changed, not who pressed Sync. A forgotten Sync leaves PRD OutOfSync, visible but not alerted.
 - **ArgoCD's controller is powerful.** The AppProject whitelist is the only limit on what a chart may create; review
   it closely.

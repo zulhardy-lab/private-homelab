@@ -8,6 +8,23 @@ import sys
 
 import yaml
 
+
+class StrictLoader(yaml.SafeLoader):
+    """Like SafeLoader, but a duplicate key in a mapping is an error (plain PyYAML silently keeps the last one)."""
+
+
+def _no_duplicate_keys(loader, node, deep=False):
+    seen = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if key in seen:
+            raise yaml.constructor.ConstructorError(None, None, f"duplicate key {key!r}", key_node.start_mark)
+        seen.add(key)
+    return yaml.SafeLoader.construct_mapping(loader, node, deep=deep)
+
+
+StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _no_duplicate_keys)
+
 CLUSTER_SCOPED = {"Namespace", "CustomResourceDefinition", "ClusterRole", "ClusterRoleBinding"}
 MAX_MEMORY_LIMIT_MI = 128
 MAX_MEMORY_REQUEST_MI = 48
@@ -22,7 +39,7 @@ def mebibytes(value):
 
 problems = []
 with open(sys.argv[1], encoding="utf-8") as f:
-    docs = [d for d in yaml.safe_load_all(f) if d]
+    docs = [d for d in yaml.load_all(f, Loader=StrictLoader) if d]
 
 for doc in docs:
     kind, name = doc["kind"], doc["metadata"]["name"]

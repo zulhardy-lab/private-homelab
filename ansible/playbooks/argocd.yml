@@ -104,9 +104,9 @@
       changed_when: false
       when: not ansible_check_mode
 
-    - name: Wait until the apps project, ApplicationSet and ImageUpdaters exist
+    - name: Wait until the apps projects, ApplicationSet and ImageUpdaters exist
       ansible.builtin.command: >-
-        k3s kubectl -n argocd get appproject/apps applicationset/apps imageupdater/apps-uat imageupdater/apps-prd
+        k3s kubectl -n argocd get appproject/apps-uat appproject/apps-prd applicationset/apps imageupdater/apps-uat imageupdater/apps-prd
       register: argocd_apps_objects
       until: argocd_apps_objects.rc == 0
       retries: 12

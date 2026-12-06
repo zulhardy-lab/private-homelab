@@ -123,10 +123,10 @@ steps for a new app: `devops-projects` → `docs/agent-rules/apps-on-argocd-rule
 
 | Object | File | What it does |
 |---|---|---|
-| AppProject `apps` | [`argocd-apps.yaml`](../ansible/files/k8s/argocd-apps.yaml) | The only limit on an app: sources are the `devops-projects` chart and the `devops-projects-env` repo; destinations are namespaces `*-uat` and `*-prd` only; no cluster-wide kinds; the namespaced kinds are exactly what the app deployer role can create; **never a Secret** |
+| AppProjects `apps-uat`, `apps-prd` | [`argocd-apps.yaml`](../ansible/files/k8s/argocd-apps.yaml) | The only limit on an app (one project per environment, so a rule such as "sync PRD" is about a project, not about how an Application is named): sources are the `devops-projects` chart and the `devops-projects-env` repo; destinations are namespaces `*-uat` (`apps-uat`) or `*-prd` (`apps-prd`) only; no cluster-wide kinds; the namespaced kinds are exactly what the app deployer role can create; **never a Secret** |
 | ApplicationSet `apps` | same file | One Application per `apps/*/argocd.yaml` per environment: `<app>-uat` and `<app>-prd` |
 | ImageUpdater `apps-uat`, `apps-prd` | [`argocd-image-updater-apps.yaml`](../ansible/files/k8s/argocd-image-updater-apps.yaml) | Tells Image Updater to watch the `*-uat` / `*-prd` Applications. Its settings are annotations on each Application, set by the ApplicationSet |
-| Account `approver` | [`argocd.yaml`](../ansible/files/k8s/argocd.yaml) (`argocd-cm`, `argocd-rbac-cm`) | Login only (no API key). May view every app and press **Sync** on `*-prd` apps; nothing else. Sync is also what **History and Rollback** does |
+| Account `approver` | [`argocd.yaml`](../ansible/files/k8s/argocd.yaml) (`argocd-cm`, `argocd-rbac-cm`) | Login only (no API key). May view the apps in `apps-uat` and `apps-prd` and press **Sync** on the `apps-prd` ones; nothing else (no logs, no delete, no override). Sync is also what History and Rollback does |
 
 **How a new image reaches the cluster**
 
@@ -141,13 +141,19 @@ a person presses Sync on <app>-prd as "approver"                 -> PRD runs the
 - **Two repositories on purpose.** Each Application has two sources: the chart from `devops-projects` (`main`) and the
   image tag from `devops-projects-env` (`main`). ArgoCD refuses a chart and its values from two revisions of the *same*
   repository (found in the spike below), so the tags cannot live on a branch of `devops-projects`.
-- **UAT** syncs by itself and heals drift. **PRD** has no automated sync. **Prune is off everywhere**: ArgoCD never
-  deletes an object a chart stops listing. No finalizer and `preserveResourcesOnDeletion`: deleting an Application or the
-  ApplicationSet keeps the workloads.
+- **UAT** syncs by itself and heals drift, and it never prunes. **PRD** has no automated sync. No finalizer and
+  `preserveResourcesOnDeletion`: deleting an Application or the ApplicationSet keeps the workloads.
+- **What the `approver` must never tick.** The Sync dialog on a PRD app has **Prune**, **Force** and **Replace**. Leave all
+  three off: Prune deletes what the chart stopped listing (possibly a PVC with data), Replace and Force delete and
+  recreate objects. ArgoCD does not stop a person who may press Sync from ticking them, so there are two guards: this
+  rule, and the annotation `argocd.argoproj.io/sync-options: Prune=false` that every object of an app's chart carries
+  (devops-projects checks it), which keeps even a ticked Prune from deleting that object.
 - **PRD gets the newest build**, which is not always the one UAT ran if several merges follow each other: compare the
   tag in the PRD diff with UAT's before pressing Sync.
-- **Rollback.** PRD: History and Rollback (instant; the config repo still has the new tag, so make Git agree by reverting
-  the tag commit). UAT: auto-sync is on, so the button is off; revert in Git.
+- **Rollback.** PRD: History and Rollback should work for the approver, since it is a Sync of an earlier revision; it has
+  not been tried on a two-source Application yet, so try it once on `dreadnought` before relying on it. The config repo
+  still has the new tag, so make Git agree by reverting the tag commit (a pull request in `devops-projects-env`) and
+  press Sync. UAT: auto-sync is on, so the button is off; revert in Git.
 - **First sync of a new app.** Its `<env>/<app>/image.yaml` must exist in `devops-projects-env` (seed it by hand), and its
   namespaces must exist (onboarding makes them; the sync retries until they do).
 
@@ -170,9 +176,13 @@ Not tested: whether it creates a missing `image.yaml` (seed it).
 **Check after applying**
 
 ```bash
-kubectl -n argocd get appproject apps; kubectl -n argocd get applicationset apps; kubectl -n argocd get imageupdater
+kubectl -n argocd get appproject apps-uat apps-prd; kubectl -n argocd get applicationset apps; kubectl -n argocd get imageupdater
 kubectl -n argocd get applications   # still only kube-state-metrics and descheduler until an app opts in
 ```
+
+The ApplicationSet was **not tested live before merge** (the pull request checks only validate the files). The first real
+test is the opt-in of `dreadnought`: if no Application appears, read `kubectl -n argocd describe applicationset apps`
+(its conditions say why) and the application controller log; the `approver` cannot see logs, only `admin` can.
 
 ## Taking it away
 
